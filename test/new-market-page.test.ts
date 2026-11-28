@@ -1,0 +1,104 @@
+import { test, vi } from 'vitest';
+import assert from 'node:assert';
+import { createSteamPage } from '../src/steam/page.ts';
+import { ajaxCalls } from './fakes/ajax.ts';
+
+// Steam's redesigned market page is a React app with none of the legacy globals. These tests
+// run the adapter and the startup path against a window shaped like it, as observed live.
+
+const { initializeMarketUI } = vi.hoisted(() => ({ initializeMarketUI: vi.fn() }));
+vi.mock('../src/market/ui.ts', () => ({ initializeMarketUI }));
+
+function newPageWindow(): any {
+    return {
+        SSR: { renderContext: {}, loaderData: {} },
+        UserConfig: { logged_in: true },
+        Config: { COUNTRY: 'AU' },
+    };
+}
+
+test('the adapter recognises the redesigned page and reads session facts from it', () => {
+    const page = createSteamPage(newPageWindow());
+
+    assert.strictEqual(page.isNewMarketPage(), true);
+    assert.strictEqual(page.isLoggedIn(), true);
+    assert.strictEqual(page.countryCode(), 'AU');
+    assert.strictEqual(page.walletInfo(), undefined);
+});
+
+test('the adapter does not take a legacy page for the redesigned one', () => {
+    const page = createSteamPage({ g_bLoggedIn: true, g_strCountryCode: 'NL' });
+
+    assert.strictEqual(page.isNewMarketPage(), false);
+    assert.strictEqual(page.countryCode(), 'NL');
+});
+
+test('the adapter formats and names currencies without Steam global.js', () => {
+    const page = createSteamPage(newPageWindow());
+
+    assert.strictEqual(page.currencyCode(21), 'AUD');
+    assert.strictEqual(page.formatPrice(1234, 'AUD', 'AU'), 'A$ 12.34');
+});
+
+test('the adapter prefers the page own currency functions when it has them', () => {
+    const page = createSteamPage({
+        GetCurrencyCode: () => 'PAGE',
+        v_currencyformat: () => 'page-formatted',
+    });
+
+    assert.strictEqual(page.currencyCode(21), 'PAGE');
+    assert.strictEqual(page.formatPrice(1234, 'AUD', 'AU'), 'page-formatted');
+});
+
+test('bootstrap on the redesigned page fetches the wallet and never runs the old market UI', async () => {
+    (globalThis as any).unsafeWindow = newPageWindow();
+    vi.resetModules();
+
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const main = await import('../src/main.ts');
+    const { currency } = await import('../src/steam/currency.ts');
+    const { market } = await import('../src/steam/market.ts');
+
+    assert.strictEqual(currency.code, 'EUR', 'defaults hold until the wallet arrives');
+
+    main.bootstrap();
+    await vi.waitFor(() => assert.strictEqual(ajaxCalls.length, 1));
+
+    const settings: any = ajaxCalls[0];
+    assert.strictEqual(settings.url, 'https://steamcommunity.com/market/userbillinginfo');
+    assert.strictEqual(settings.type, 'GET');
+    assert.strictEqual(settings.dataType, 'json');
+
+    const wallet = { wallet_currency: 21, wallet_country: 'AU', wallet_fee_percent: 0.05 };
+    settings.success({ success: 1, wallet_info: wallet });
+
+    await vi.waitFor(() => assert.strictEqual(currency.code, 'AUD'));
+    assert.strictEqual(currency.country, 'AU');
+    assert.strictEqual(market.walletInfo, wallet);
+    await vi.waitFor(() => assert.strictEqual(info.mock.calls.length, 1));
+    assert.match(String(info.mock.calls[0][0]), /Redesigned market page detected/);
+    assert.strictEqual(initializeMarketUI.mock.calls.length, 0);
+
+    info.mockRestore();
+});
+
+test('a failed wallet fetch reports the error and does not throw', async () => {
+    const { loadWalletFromBillingInfo } = await import('../src/steam/wallet.ts');
+    const { request } = await import('../src/net/request.ts');
+    request.pending = false;
+    request.queue.length = 0;
+    ajaxCalls.length = 0;
+
+    let result: Error | null | undefined;
+    loadWalletFromBillingInfo((error) => (result = error));
+
+    (ajaxCalls[0] as any).error({ status: 500, responseText: '' }, 'error', '');
+    await vi.waitFor(() => assert.ok(result instanceof Error));
+
+    request.pending = false;
+    ajaxCalls.length = 0;
+    let missing: Error | null | undefined;
+    loadWalletFromBillingInfo((error) => (missing = error));
+    (ajaxCalls[0] as any).success({ success: 1 });
+    await vi.waitFor(() => assert.ok(missing instanceof Error));
+});

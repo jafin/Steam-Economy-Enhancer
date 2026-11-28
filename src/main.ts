@@ -35,7 +35,8 @@ import { initializeInventoryUI } from './inventory/ui.ts';
 import $ from 'jquery';
 
 import { PAGE_INVENTORY, PAGE_MARKET, PAGE_MARKET_LISTING, PAGE_TRADEOFFER } from './constants.ts';
-import { currentPage, isLoggedIn } from './steam/instance.ts';
+import { currentPage, isLoggedIn, steamPage } from './steam/instance.ts';
+import { loadWalletFromBillingInfo } from './steam/wallet.ts';
 import { storageSessionInstance } from './storage/session.ts';
 import { injectCss } from './ui/index.ts';
 
@@ -245,7 +246,20 @@ export function bootstrap(): void {
         }
 
         if (currentPage == PAGE_MARKET || currentPage == PAGE_MARKET_LISTING) {
-            initializeMarketUI();
+            if (steamPage.isNewMarketPage()) {
+                // The redesigned market page is a React app, so the DOM code in
+                // initializeMarketUI() has nothing to attach to. Only the wallet is wired up
+                // for now. A failed fetch is logged and stops here rather than throwing.
+                loadWalletFromBillingInfo((error) => {
+                    console.info(
+                        error
+                            ? `[Steam Economy Enhancer] Could not load the wallet on the redesigned market page: ${error.message}`
+                            : '[Steam Economy Enhancer] Redesigned market page detected. Market features are not yet ported to it.',
+                    );
+                });
+            } else {
+                initializeMarketUI();
+            }
         }
 
         if (currentPage == PAGE_TRADEOFFER) {
