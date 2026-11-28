@@ -7,7 +7,10 @@ import { ajaxCalls } from './fakes/ajax.ts';
 // run the adapter and the startup path against a window shaped like it, as observed live.
 
 const { initializeMarketUI } = vi.hoisted(() => ({ initializeMarketUI: vi.fn() }));
-vi.mock('../src/market/ui.ts', () => ({ initializeMarketUI }));
+vi.mock('../src/market/ui.ts', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../src/market/ui.ts')>()),
+    initializeMarketUI,
+}));
 
 function newPageWindow(): any {
     return {
@@ -50,8 +53,10 @@ test('the adapter prefers the page own currency functions when it has them', () 
     assert.strictEqual(page.formatPrice(1234, 'AUD', 'AU'), 'page-formatted');
 });
 
-test('bootstrap on the redesigned page fetches the wallet and never runs the old market UI', async () => {
+test('bootstrap on the redesigned page fetches the wallet, then shows the listings panel, and never runs the old market UI', async () => {
     (globalThis as any).unsafeWindow = newPageWindow();
+    (window as any).happyDOM.setURL('https://steamcommunity.com/market/activelistings');
+    document.body.innerHTML = '<nav><a href="activelistings"></a><a href="buyorders"></a></nav>';
     vi.resetModules();
 
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -63,6 +68,11 @@ test('bootstrap on the redesigned page fetches the wallet and never runs the old
 
     main.bootstrap();
     await vi.waitFor(() => assert.strictEqual(ajaxCalls.length, 1));
+    assert.strictEqual(
+        document.getElementById('see_listings_panel'),
+        null,
+        'not before the wallet',
+    );
 
     const settings: any = ajaxCalls[0];
     assert.strictEqual(settings.url, 'https://steamcommunity.com/market/userbillinginfo');
@@ -71,15 +81,26 @@ test('bootstrap on the redesigned page fetches the wallet and never runs the old
 
     const wallet = { wallet_currency: 21, wallet_country: 'AU', wallet_fee_percent: 0.05 };
     settings.success({ success: 1, wallet_info: wallet });
+    // request() sends one at a time and takes the next only once this one completes.
+    settings.complete({ status: 200, responseText: '' }, 'success');
 
     await vi.waitFor(() => assert.strictEqual(currency.code, 'AUD'));
     assert.strictEqual(currency.country, 'AU');
     assert.strictEqual(market.walletInfo, wallet);
-    await vi.waitFor(() => assert.strictEqual(info.mock.calls.length, 1));
-    assert.match(String(info.mock.calls[0][0]), /Redesigned market page detected/);
+
+    // The panel goes in under the tab bar and asks for the listings.
+    await vi.waitFor(() => assert.strictEqual(ajaxCalls.length, 2));
+    assert.match((ajaxCalls[1] as any).url, /\/market\/actions\?q=QueryMyListings/);
+    assert.strictEqual(
+        document.getElementById('see_listings_panel')?.previousElementSibling,
+        document.querySelector('nav'),
+    );
+    assert.strictEqual(info.mock.calls.length, 0);
     assert.strictEqual(initializeMarketUI.mock.calls.length, 0);
 
     info.mockRestore();
+    document.body.innerHTML = '';
+    (window as any).happyDOM.setURL('https://steamcommunity.com/market/');
 });
 
 test('a failed wallet fetch reports the error and does not throw', async () => {

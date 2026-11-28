@@ -23,6 +23,7 @@ import {
     marketListingsQueue,
     onMarketListingsItemsDrained,
 } from './market/listings.ts';
+import { initializeListingsPanel } from './market/panel.ts';
 import { onMarketListingsQueueDrained, onMarketOverpricedQueueDrained } from './market/progress.ts';
 import { marketOverpricedQueue } from './market/relist.ts';
 import { initializeMarketUI } from './market/ui.ts';
@@ -231,6 +232,36 @@ export function bootstrap(): void {
         #see_settings_modal input[type="number"] { width: 100px; }
         #see_settings_modal input[type="checkbox"] { width: 16px; height: 16px; vertical-align: middle; accent-color: #000; }
 
+        /* The listings panel on the redesigned market page -- see src/market/panel.ts. Its rows
+           use the legacy page's class names, but that page's stylesheet is not loaded here, so
+           the layout those names used to get from Steam is restated: cells floated right in
+           markup order inside a fixed 50px row. Scoped to .see_panel so a legacy page, where
+           Steam's own rules still apply, is untouched. */
+        .see_panel { margin: 16px 0; font-size: 12px; color: #c6d4df; }
+        .see_panel .my_market_header { margin-bottom: 8px; }
+        .see_panel_caption { font-size: 16px; color: #fff; }
+        .see_panel_status { margin-left: 10px; color: #8f98a0; }
+        .see_panel .see_progress_row { margin: 6px 0; }
+        .see_panel .market_listing_table_header { height: 28px; line-height: 28px; overflow: hidden;
+            font-size: 11px; color: #8f98a0; }
+        .see_panel .market_listing_table_header > span { cursor: pointer; }
+        .see_panel .market_listing_table_header > .market_listing_my_price { height: auto; }
+        .see_panel .market_listing_right_cell { float: right; text-align: center; }
+        .see_panel .market_listing_my_price { width: 121px; }
+        .see_panel .market_listing_listed_date { width: 100px; }
+        .see_panel .market_listing_table_header > .market_listing_edit_buttons { width: 276px; cursor: default; }
+        .see_panel .market_listing_row { position: relative; height: 50px; margin-bottom: 4px;
+            overflow: hidden; background: rgba(0, 0, 0, 0.2); }
+        .see_panel .market_listing_row .market_listing_right_cell { height: 50px; line-height: 50px; }
+        .see_panel .market_listing_edit_buttons.actual_content { position: relative; }
+        .see_panel .market_listing_cancel_button { height: 50px; }
+        .see_panel .market_listing_item_img { float: left; width: 38px; height: 38px; margin: 6px 10px 6px 6px; }
+        .see_panel .market_listing_item_name_block { overflow: hidden; padding-top: 9px;
+            line-height: 16px; white-space: nowrap; }
+        .see_panel .market_listing_item_name { font-size: 14px; }
+        .see_panel .market_listing_item_name_link { color: #fff; text-decoration: none; }
+        .see_panel .market_listing_game_name { color: #8f98a0; }
+
         #see_page_jump { margin-left: 15px; display: inline-block; }
         #see_page_jump > input { width: 60px; margin-right: 8px; background-color: #1b2838; color: #fff; border: 1px solid #4582a5; padding: 2px 5px; }
     `);
@@ -248,14 +279,19 @@ export function bootstrap(): void {
         if (currentPage == PAGE_MARKET || currentPage == PAGE_MARKET_LISTING) {
             if (steamPage.isNewMarketPage()) {
                 // The redesigned market page is a React app, so the DOM code in
-                // initializeMarketUI() has nothing to attach to. Only the wallet is wired up
-                // for now. A failed fetch is logged and stops here rather than throwing.
+                // initializeMarketUI() has nothing to attach to. The script draws its own
+                // listings panel instead, once the wallet its prices are formatted and judged
+                // with has arrived. A failed fetch is logged and stops here rather than
+                // throwing.
                 loadWalletFromBillingInfo((error) => {
-                    console.info(
-                        error
-                            ? `[Steam Economy Enhancer] Could not load the wallet on the redesigned market page: ${error.message}`
-                            : '[Steam Economy Enhancer] Redesigned market page detected. Market features are not yet ported to it.',
-                    );
+                    if (error) {
+                        console.info(
+                            `[Steam Economy Enhancer] Could not load the wallet on the redesigned market page: ${error.message}`,
+                        );
+                        return;
+                    }
+
+                    initializeListingsPanel();
                 });
             } else {
                 initializeMarketUI();
