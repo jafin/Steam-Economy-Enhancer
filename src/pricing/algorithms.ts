@@ -19,8 +19,8 @@ import {
     SETTING_PRICE_IGNORE_LOWEST_Q,
     SETTING_PRICE_OFFSET,
 } from '../settings/index.ts';
-import { currencyCode, currencyCountry, useRound } from '../steam/currency.ts';
-import { isLoggedIn, steamPage } from '../steam/instance.ts';
+import { currency } from '../steam/currency.ts';
+import { steamPage } from '../steam/instance.ts';
 import { clamp, priceBeforeFees } from './fees.ts';
 import type { PricingRules } from './rules.ts';
 
@@ -38,7 +38,7 @@ export const ALGORITHM_AVERAGE_HISTORY = 4;
 
 //#region Price helpers
 export function formatPrice(valueInCents) {
-    return steamPage.formatPrice(valueInCents, currencyCode, currencyCountry);
+    return steamPage.formatPrice(valueInCents, currency.code, currency.country);
 }
 
 // Renders a price delta in cents as `+€0.42`.
@@ -64,12 +64,10 @@ export function formatPriceDelta(cents) {
     return `${cents > 0 ? '+' : '−'}${formatPrice(Math.abs(cents))}`;
 }
 
-// The wallet, read through the page adapter rather than the `market` singleton. They are
-// the same object -- market is constructed with exactly this value, the same reasoning
-// currency.ts already uses -- and going direct is what lets pricing/ drop its last
-// dependency on SteamMarket.
+// The wallet, read from currency.ts rather than the `market` singleton. They hold the same
+// wallet, and going direct is what lets pricing/ drop its last dependency on SteamMarket.
 function walletRules(): PricingRules {
-    return { walletInfo: isLoggedIn ? steamPage.walletInfo() : undefined, useRound };
+    return { walletInfo: currency.walletInfo, useRound: currency.useRound };
 }
 
 function getPriceInformationFromItem(item) {

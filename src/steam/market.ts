@@ -34,7 +34,7 @@ import { priceBeforeFees, priceIncludingFees } from '../pricing/fees.ts';
 import { getSetting, SETTING_PRICE_ALGORITHM } from '../settings/index.ts';
 import { logConsole } from '../ui/logger.ts';
 import { storageSessionInstance } from '../storage/session.ts';
-import { useRound } from './currency.ts';
+import { currency } from './currency.ts';
 import { getInventoryUrl, isLoggedIn, steamPage } from './instance.ts';
 
 export function SteamMarket(this: any, appContext, inventoryUrl, walletInfo) {
@@ -503,10 +503,16 @@ SteamMarket.prototype.getCurrentOrderBook = function (item, market_name, callbac
 // A thin adapter over the pure priceBeforeFees: this instance's wallet and the page's
 // round-vs-floor rule are the `rules` every other caller has to pass in explicitly.
 SteamMarket.prototype.getPriceBeforeFees = function (price, item) {
-    return priceBeforeFees(price, item, { walletInfo: this.walletInfo, useRound });
+    return priceBeforeFees(price, item, {
+        walletInfo: this.walletInfo,
+        useRound: currency.useRound,
+    });
 };
 
 // Calculate the buyer price from the seller price. See getPriceBeforeFees.
 SteamMarket.prototype.getPriceIncludingFees = function (price, item) {
-    return priceIncludingFees(price, item, { walletInfo: this.walletInfo, useRound });
+    return priceIncludingFees(price, item, {
+        walletInfo: this.walletInfo,
+        useRound: currency.useRound,
+    });
 };
