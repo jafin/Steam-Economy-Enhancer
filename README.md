@@ -83,7 +83,7 @@ instead; see `src/vendor/README.md`.
 
 _Market_
 
-![Market](assets/market.png)
+![Market](assets/market.jpg)
 
 _Inventory_
 

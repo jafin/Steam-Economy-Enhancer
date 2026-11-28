@@ -57,6 +57,7 @@ export function createListingsPanel(): ListingsPanel {
             <div class="see_panel_title">
                 <span class="see_panel_caption">Steam Economy Enhancer view of your sell listings</span>
                 <span class="see_panel_status"></span>
+                <a class="see_steam_list_toggle">Show Steam's list</a>
             </div>
             <div class="see_progress_row">
                 <progress id="see_market_progress" value="1" max="1" hidden></progress>
@@ -313,11 +314,79 @@ export function keepPanelMounted(root: HTMLElement, onMounted: () => void = () =
     return () => observer.disconnect();
 }
 
+// Steam's own list of the same listings, drawn below the panel: the first later sibling that
+// links to a market listing. Found by what it contains because its class names are build
+// hashes.
+export function findSteamListingsList(root: HTMLElement): HTMLElement | null {
+    for (let el = root.nextElementSibling; el != null; el = el.nextElementSibling) {
+        if (el instanceof HTMLElement && el.querySelector('a[href*="/market/listings/"]')) {
+            return el;
+        }
+    }
+
+    return null;
+}
+
+// Hides Steam's list under the panel, which shows the same listings, until the user asks for
+// it. An inline display rather than the hidden attribute, which any display rule in Steam's
+// stylesheet would override. React renders that list after the panel goes in and rebuilds it
+// when its own data changes, so an observer keeps applying the choice. Returns the function
+// that stops it.
+export function keepSteamListHidden(root: HTMLElement): () => void {
+    let showSteamList = false;
+
+    const sync = () => {
+        const list = findSteamListingsList(root);
+
+        if (list == null) {
+            return;
+        }
+
+        if (showSteamList) {
+            list.style.removeProperty('display');
+        } else if (list.style.display !== 'none') {
+            list.style.setProperty('display', 'none', 'important');
+        }
+    };
+
+    const toggle = $('.see_steam_list_toggle', root);
+
+    toggle.on('click', () => {
+        showSteamList = !showSteamList;
+        toggle.text(showSteamList ? "Hide Steam's list" : "Show Steam's list");
+        sync();
+    });
+
+    let pending = false;
+
+    const observer = new MutationObserver(() => {
+        if (pending || !root.isConnected) {
+            return;
+        }
+
+        pending = true;
+        setTimeout(() => {
+            pending = false;
+            sync();
+        }, MOUNT_DEBOUNCE_MS);
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    sync();
+
+    return () => {
+        observer.disconnect();
+        toggle.off('click');
+    };
+}
+
 // The listings are fetched the first time the panel reaches the page, which is at once on
 // /market/activelistings and on the first visit to that tab otherwise.
 export function initializeListingsPanel(): ListingsPanel {
     const panel = createListingsPanel();
     let loadStarted = false;
+
+    keepSteamListHidden(panel.root);
 
     keepPanelMounted(panel.root, () => {
         if (!loadStarted) {
