@@ -239,13 +239,25 @@ export function bootstrap(): void {
            Steam's own rules still apply, is untouched. */
         .see_panel { margin: 16px 0; font-size: 12px; color: #c6d4df; }
         .see_panel .my_market_header { margin-bottom: 8px; }
+        /* Steam's legacy stylesheet drew .item_market_action_button. It is not loaded here. */
+        .see_panel .market_listing_buttons { align-items: center; }
+        .see_panel .item_market_action_button { display: inline-block; border-radius: 2px;
+            cursor: pointer; text-decoration: none; color: #d2efa9;
+            background: linear-gradient(to bottom, #75b022 5%, #588a1b 95%); }
+        .see_panel .item_market_action_button:hover { color: #fff;
+            background: linear-gradient(to bottom, #8ed629 5%, #6aa621 95%); }
+        .see_panel .item_market_action_button_contents { display: block; padding: 0 12px;
+            line-height: 26px; font-size: 12px; }
         .see_panel_caption { font-size: 16px; color: #fff; }
         .see_panel_status { margin-left: 10px; color: #8f98a0; }
         .see_panel .see_progress_row { margin: 6px 0; }
         .see_panel .market_listing_table_header { height: 28px; line-height: 28px; overflow: hidden;
             font-size: 11px; color: #8f98a0; }
         .see_panel .market_listing_table_header > span { cursor: pointer; }
-        .see_panel .market_listing_table_header > .market_listing_my_price { height: auto; }
+        /* The header cells are floated like the row cells below them, and an empty float with
+           no height holds no space: the blank cell over the checkboxes collapsed, and PRICE and
+           LISTED ON slid right onto the wrong columns. */
+        .see_panel .market_listing_table_header > .market_listing_right_cell { height: 28px; }
         .see_panel .market_listing_right_cell { float: right; text-align: center; }
         .see_panel .market_listing_my_price { width: 121px; }
         .see_panel .market_listing_listed_date { width: 100px; }
