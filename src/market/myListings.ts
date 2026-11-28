@@ -7,6 +7,7 @@
 import { ERROR_DATA, ERROR_FAILED, ERROR_SUCCESS } from '../constants.ts';
 import { request, REQUEST_MARKET_PREFIX } from '../net/request.ts';
 import type { RequestTransport } from '../net/request.ts';
+import { isRecord, toNumber, toText } from '../util/parse.ts';
 
 // The asset description Steam attaches to a listing or buy order. Pricing code downstream reads
 // it like a g_rgAssets entry, so the whole object is kept and only the fields it relies on are
@@ -59,33 +60,6 @@ export interface BuyOrder {
 
 // Steam encodes a currency in a listing as 2000 + eCurrency.
 const CURRENCY_ID_OFFSET = 2000;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-// Steam sends numbers as strings. Anything that is not a finite number is a parse failure.
-function toNumber(value: unknown): number | null {
-    if (typeof value === 'number') {
-        return Number.isFinite(value) ? value : null;
-    }
-
-    if (typeof value === 'string' && value.trim() !== '') {
-        const parsed = Number(value);
-
-        return Number.isFinite(parsed) ? parsed : null;
-    }
-
-    return null;
-}
-
-function toText(value: unknown): string | null {
-    if (typeof value === 'string' && value !== '') {
-        return value;
-    }
-
-    return typeof value === 'number' ? String(value) : null;
-}
 
 function toDescription(value: unknown): ListingDescription | null {
     if (
