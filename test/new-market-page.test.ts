@@ -15,7 +15,7 @@ vi.mock('../src/market/ui.ts', async (importOriginal) => ({
 function newPageWindow(): any {
     return {
         SSR: { renderContext: {}, loaderData: {} },
-        UserConfig: { logged_in: true },
+        UserConfig: { logged_in: true, steamid: '76561190000000042' },
         Config: { COUNTRY: 'AU' },
     };
 }
@@ -27,6 +27,18 @@ test('the adapter recognises the redesigned page and reads session facts from it
     assert.strictEqual(page.isLoggedIn(), true);
     assert.strictEqual(page.countryCode(), 'AU');
     assert.strictEqual(page.walletInfo(), undefined);
+    assert.strictEqual(page.steamId(), '76561190000000042');
+});
+
+test('the adapter reads the Steam id from the legacy global where there is one', () => {
+    const page = createSteamPage({
+        g_steamID: '76561190000000000',
+        UserConfig: { steamid: '76561190000000042' },
+    });
+
+    assert.strictEqual(page.steamId(), '76561190000000000');
+    // Steam sets it to false for a visitor who is not logged in, and that is the answer.
+    assert.strictEqual(createSteamPage({ g_steamID: false }).steamId(), false);
 });
 
 test('the adapter does not take a legacy page for the redesigned one', () => {

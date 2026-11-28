@@ -67,7 +67,9 @@ export function createSteamPage(win: any) {
         // Inventory
         activeInventory: () => win.g_ActiveInventory,
         activeUser: () => win.g_ActiveUser,
-        steamId: () => win.g_steamID,
+        // The redesigned market page has no g_steamID; its UserConfig carries the same id.
+        steamId: () =>
+            typeof win.g_steamID !== 'undefined' ? win.g_steamID : win.UserConfig?.steamid,
         activeSelectView: () => win.iActiveSelectView,
 
         // The item info panel quick-sell buttons render into. Replaces a direct
