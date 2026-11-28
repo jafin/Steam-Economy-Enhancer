@@ -266,6 +266,10 @@ export function bootstrap(): void {
             overflow: hidden; background: rgba(0, 0, 0, 0.2); }
         .see_panel .market_listing_row .market_listing_right_cell { height: 50px; line-height: 50px; }
         .see_panel .market_listing_edit_buttons.actual_content { position: relative; }
+        /* The legacy row had room for the floated spinner; this one does not, so a float would
+           push the price and date 40px left while a listing is priced. Out of the flow it sits
+           in the same place, against the price column, over the edit cell's empty left edge. */
+        .see_panel .see_row_spinner { position: absolute; top: 0; right: 236px; float: none; }
         .see_panel .market_listing_cancel_button { height: 50px; }
         .see_panel .market_listing_item_img { float: left; width: 38px; height: 38px; margin: 6px 10px 6px 6px; }
         .see_panel .market_listing_item_name_block { overflow: hidden; padding-top: 9px;
