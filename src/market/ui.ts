@@ -31,6 +31,132 @@ export function updateMarketSelectAllButton() {
     });
 }
 
+// The controls that only read and select: the column sort, the select buttons and the
+// overpriced filter. Apart from initializeMarketUI so the redesigned market page's panel, which
+// must not remove or relist anything yet, can bind exactly these to its own markup.
+export function bindListingControls(scope: Document | HTMLElement) {
+    $('.market_listing_table_header', scope).on('click', 'span', function () {
+        if (
+            $(this).hasClass('market_listing_edit_buttons') ||
+            $(this).hasClass('item_market_action_button_contents')
+        ) {
+            return;
+        }
+
+        const section = tableHeaderSectionFor(this);
+
+        const isPrice =
+            $('.market_listing_table_header', section).children().eq(1).text() == $(this).text();
+        const isDate =
+            $('.market_listing_table_header', section).children().eq(2).text() == $(this).text();
+        const isName =
+            $('.market_listing_table_header', section).children().eq(3).text() == $(this).text();
+
+        sortMarketListings(section, isPrice, isDate, isName);
+    });
+
+    $('.select_all', scope).on('click', '*', function () {
+        const selection = selectionFor(this);
+
+        if (selection == null) {
+            return;
+        }
+
+        const { rows, group } = selection;
+        const invert =
+            $('.market_select_item:checked', group).length ==
+            $('.market_select_item', group).length;
+
+        for (let i = 0; i < rows.length; i++) {
+            $('.market_select_item', rows[i].elm).prop('checked', !invert);
+        }
+
+        updateMarketSelectAllButton();
+    });
+
+    $('.select_five_from_page', scope).on('click', '*', function () {
+        const selection = selectionFor(this);
+
+        if (selection == null) {
+            return;
+        }
+
+        const { rows } = selection;
+        let count = 0;
+        for (let i = 0; i < rows.length; i++) {
+            if (count == 5) {
+                break;
+            }
+            if (!$('.market_select_item', rows[i].elm).prop('checked')) {
+                $('.market_select_item', rows[i].elm).prop('checked', true);
+                count += 1;
+            }
+        }
+
+        updateMarketSelectAllButton();
+    });
+
+    $('.select_twentyfive_from_page', scope).on('click', '*', function () {
+        const selection = selectionFor(this);
+
+        if (selection == null) {
+            return;
+        }
+
+        const { rows } = selection;
+        let count = 0;
+        for (let i = 0; i < rows.length; i++) {
+            if (count == 25) {
+                break;
+            }
+            if (!$('.market_select_item', rows[i].elm).prop('checked')) {
+                $('.market_select_item', rows[i].elm).prop('checked', true);
+                count += 1;
+            }
+        }
+
+        updateMarketSelectAllButton();
+    });
+
+    $('.select_overpriced', scope).on('click', '*', function () {
+        const selection = selectionFor(this);
+
+        if (selection == null) {
+            return;
+        }
+
+        const { rows, group } = selection;
+        for (let i = 0; i < rows.length; i++) {
+            if ($(rows[i].elm).hasClass(VERDICT_OVERPRICED)) {
+                $('.market_select_item', rows[i].elm).prop('checked', true);
+            }
+        }
+
+        $('.market_listing_row', group).each(function () {
+            if ($(this).hasClass(VERDICT_OVERPRICED)) {
+                $('.market_select_item', $(this)).prop('checked', true);
+            }
+        });
+
+        updateMarketSelectAllButton();
+    });
+
+    // Hiding the rows this section's other overpriced buttons would act on anyway, so it sits
+    // at the end of their group rather than with the selection buttons on the left.
+    $('.market_overpriced_filter', scope).on('change', function () {
+        const selection = selectionFor(this);
+
+        if (selection == null) {
+            return;
+        }
+
+        applyOverpricedFilter(selection.list, selection.group);
+
+        updateMarketSelectAllButton();
+        refreshMarketOverpricedButtons();
+    });
+}
+
 // Initialize the market UI.
 export function initializeMarketUI() {
     // The bar and a small spinner on its right, in a row of their own so the spinner sits beside
@@ -87,111 +213,7 @@ export function initializeMarketUI() {
         </a>
     </div>`);
 
-    $('.market_listing_table_header').on('click', 'span', function () {
-        if (
-            $(this).hasClass('market_listing_edit_buttons') ||
-            $(this).hasClass('item_market_action_button_contents')
-        ) {
-            return;
-        }
-
-        const section = tableHeaderSectionFor(this);
-
-        const isPrice =
-            $('.market_listing_table_header', section).children().eq(1).text() == $(this).text();
-        const isDate =
-            $('.market_listing_table_header', section).children().eq(2).text() == $(this).text();
-        const isName =
-            $('.market_listing_table_header', section).children().eq(3).text() == $(this).text();
-
-        sortMarketListings(section, isPrice, isDate, isName);
-    });
-
-    $('.select_all').on('click', '*', function () {
-        const selection = selectionFor(this);
-
-        if (selection == null) {
-            return;
-        }
-
-        const { rows, group } = selection;
-        const invert =
-            $('.market_select_item:checked', group).length ==
-            $('.market_select_item', group).length;
-
-        for (let i = 0; i < rows.length; i++) {
-            $('.market_select_item', rows[i].elm).prop('checked', !invert);
-        }
-
-        updateMarketSelectAllButton();
-    });
-
-    $('.select_five_from_page').on('click', '*', function () {
-        const selection = selectionFor(this);
-
-        if (selection == null) {
-            return;
-        }
-
-        const { rows } = selection;
-        let count = 0;
-        for (let i = 0; i < rows.length; i++) {
-            if (count == 5) {
-                break;
-            }
-            if (!$('.market_select_item', rows[i].elm).prop('checked')) {
-                $('.market_select_item', rows[i].elm).prop('checked', true);
-                count += 1;
-            }
-        }
-
-        updateMarketSelectAllButton();
-    });
-
-    $('.select_twentyfive_from_page').on('click', '*', function () {
-        const selection = selectionFor(this);
-
-        if (selection == null) {
-            return;
-        }
-
-        const { rows } = selection;
-        let count = 0;
-        for (let i = 0; i < rows.length; i++) {
-            if (count == 25) {
-                break;
-            }
-            if (!$('.market_select_item', rows[i].elm).prop('checked')) {
-                $('.market_select_item', rows[i].elm).prop('checked', true);
-                count += 1;
-            }
-        }
-
-        updateMarketSelectAllButton();
-    });
-
-    $('.select_overpriced').on('click', '*', function () {
-        const selection = selectionFor(this);
-
-        if (selection == null) {
-            return;
-        }
-
-        const { rows, group } = selection;
-        for (let i = 0; i < rows.length; i++) {
-            if ($(rows[i].elm).hasClass(VERDICT_OVERPRICED)) {
-                $('.market_select_item', rows[i].elm).prop('checked', true);
-            }
-        }
-
-        $('.market_listing_row', group).each(function () {
-            if ($(this).hasClass(VERDICT_OVERPRICED)) {
-                $('.market_select_item', $(this)).prop('checked', true);
-            }
-        });
-
-        updateMarketSelectAllButton();
-    });
+    bindListingControls(document);
 
     $('.remove_selected').on('click', '*', function () {
         const selection = selectionFor(this);
@@ -225,21 +247,6 @@ export function initializeMarketUI() {
                 addWork(1);
             }
         }
-    });
-
-    // Hiding the rows this section's other overpriced buttons would act on anyway, so it sits
-    // at the end of their group rather than with the selection buttons on the left.
-    $('.market_overpriced_filter').on('change', function () {
-        const selection = selectionFor(this);
-
-        if (selection == null) {
-            return;
-        }
-
-        applyOverpricedFilter(selection.list, selection.group);
-
-        updateMarketSelectAllButton();
-        refreshMarketOverpricedButtons();
     });
 
     $('.market_relist_auto').change(() => {
