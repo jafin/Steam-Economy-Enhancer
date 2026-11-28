@@ -165,6 +165,24 @@ test('request() still works with no options object, for every existing call site
 
 // Kept last, like the equivalent test in request-policy.test.js: the breaker is a one-way
 // door within this process, and every test above depends on request.errors starting at 0.
+test('headers in the options are passed through to the transport', () => {
+    vi.useFakeTimers();
+
+    let seen: any;
+    request(
+        'https://steamcommunity.com/market/actions',
+        { method: 'GET', headers: { 'x-valve-request-type': 'queryAction' } },
+        () => {},
+        {
+            transport: (settings: any) => {
+                seen = settings;
+            },
+        },
+    );
+
+    assert.deepStrictEqual(seen.headers, { 'x-valve-request-type': 'queryAction' });
+});
+
 test('five broken responses in a row trip the breaker, through request() itself', () => {
     vi.useFakeTimers();
 

@@ -125,6 +125,8 @@ export function request(
 
         data: options.data,
 
+        headers: options.headers,
+
         dataType: options.responseType,
 
         /**
