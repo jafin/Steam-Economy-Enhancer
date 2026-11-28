@@ -4,11 +4,16 @@
 // dependency behind one module means replacing it later is a single-file question.
 
 import { logConsole } from '../ui/logger.ts';
-import { getPriceValueAsInt } from './assets.ts';
+import { getPriceValueAsInt, listingRecordFor } from './assets.ts';
 import { replaceNonNumbers } from '../util/numbers.ts';
 import { getListFromContainer } from './rows.ts';
 import $ from 'jquery';
 import * as luxon from 'luxon';
+
+// The record behind a list.js row, on the redesigned market page. Undefined on a legacy page,
+// where the comparators below read Steam's markup instead.
+const recordOf = (row) =>
+    listingRecordFor(replaceNonNumbers(row.values().market_listing_item_name));
 
 // Sort the market listings.
 export function sortMarketListings(elem, isPrice, isDateOrQuantity, isName) {
@@ -143,6 +148,13 @@ export function sortMarketListings(elem, isPrice, isDateOrQuantity, isName) {
             list.sort('market_listing_listed_date', {
                 order: asc ? 'asc' : 'desc',
                 sortFunction: function (a, b) {
+                    const recordA = recordOf(a);
+                    const recordB = recordOf(b);
+
+                    if (recordA != null && recordB != null) {
+                        return recordA.createdAt - recordB.createdAt;
+                    }
+
                     const first = listedDate(a);
                     const second = listedDate(b);
 
@@ -168,6 +180,13 @@ export function sortMarketListings(elem, isPrice, isDateOrQuantity, isName) {
         list.sort('market_listing_price', {
             order: asc ? 'asc' : 'desc',
             sortFunction: function (a, b) {
+                const recordA = recordOf(a);
+                const recordB = recordOf(b);
+
+                if (recordA != null && recordB != null) {
+                    return recordA.buyerPrice - recordB.buyerPrice;
+                }
+
                 if (!isBuyOrder) {
                     let listingPriceA = $(a.values().market_listing_price).text();
                     listingPriceA = listingPriceA.substr(0, listingPriceA.indexOf('('));
