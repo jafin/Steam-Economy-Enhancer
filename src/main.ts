@@ -250,6 +250,8 @@ export function bootstrap(): void {
             line-height: 26px; font-size: 12px; }
         .see_panel_caption { font-size: 16px; color: #fff; }
         .see_panel_status { margin-left: 10px; color: #8f98a0; }
+        .see_steam_list_toggle { float: right; color: #66c0f4; cursor: pointer; }
+        .see_steam_list_toggle:hover { color: #fff; }
         .see_panel .see_progress_row { margin: 6px 0; }
         .see_panel .market_listing_table_header { height: 28px; line-height: 28px; overflow: hidden;
             font-size: 11px; color: #8f98a0; }

@@ -19,6 +19,7 @@ import {
     createListingsPanel,
     initializeListingsPanel,
     keepPanelMounted,
+    keepSteamListHidden,
     showListings,
 } from '../src/market/panel.ts';
 import { marketProgress } from '../src/market/progress.ts';
@@ -725,6 +726,61 @@ test('the mounter waits off the page until the route is activelistings', async (
     setPath('/market/activelistings/');
     document.getElementById('content')!.innerHTML = '<p>sell listings</p>';
     await vi.waitFor(() => assert.ok(root.isConnected));
+});
+
+// Steam's list as the page has it: the content area after the tab bar, holding listing links.
+function renderSteamList() {
+    document.getElementById('content')!.innerHTML =
+        '<div><a href="https://steamcommunity.com/market/listings/753/1-Card">Card</a></div>';
+}
+
+test("Steam's own list under the panel is hidden, and stays hidden when React rebuilds it", async () => {
+    renderMarketPage();
+    setPath('/market/activelistings');
+    renderSteamList();
+
+    const panel = createListingsPanel();
+
+    stopMounting = keepPanelMounted(panel.root);
+    const stopHiding = keepSteamListHidden(panel.root);
+
+    try {
+        assert.strictEqual(document.getElementById('content')!.style.display, 'none');
+
+        // React swaps the list element for a new one.
+        const rebuilt = document.createElement('div');
+        rebuilt.innerHTML = '<a href="/market/listings/753/2-Card">Card</a>';
+        document.getElementById('content')!.replaceWith(rebuilt);
+
+        await vi.waitFor(() => assert.strictEqual(rebuilt.style.display, 'none'));
+    } finally {
+        stopHiding();
+    }
+});
+
+test("the toggle shows Steam's list and hides it again", () => {
+    renderMarketPage();
+    setPath('/market/activelistings');
+    renderSteamList();
+
+    const panel = createListingsPanel();
+
+    stopMounting = keepPanelMounted(panel.root);
+    const stopHiding = keepSteamListHidden(panel.root);
+    const steamList = document.getElementById('content')!;
+    const toggle = $('.see_steam_list_toggle', panel.root);
+
+    try {
+        toggle.trigger('click');
+        assert.strictEqual(steamList.style.display, '');
+        assert.strictEqual(toggle.text(), "Hide Steam's list");
+
+        toggle.trigger('click');
+        assert.strictEqual(steamList.style.display, 'none');
+        assert.strictEqual(toggle.text(), "Show Steam's list");
+    } finally {
+        stopHiding();
+    }
 });
 
 test('the panel fetches the active listings once it is on the page and draws them', async () => {
