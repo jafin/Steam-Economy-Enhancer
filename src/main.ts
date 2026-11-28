@@ -23,6 +23,7 @@ import {
     marketListingsQueue,
     onMarketListingsItemsDrained,
 } from './market/listings.ts';
+import { initializeListingsPanel } from './market/panel.ts';
 import { onMarketListingsQueueDrained, onMarketOverpricedQueueDrained } from './market/progress.ts';
 import { marketOverpricedQueue } from './market/relist.ts';
 import { initializeMarketUI } from './market/ui.ts';
@@ -35,7 +36,8 @@ import { initializeInventoryUI } from './inventory/ui.ts';
 import $ from 'jquery';
 
 import { PAGE_INVENTORY, PAGE_MARKET, PAGE_MARKET_LISTING, PAGE_TRADEOFFER } from './constants.ts';
-import { currentPage, isLoggedIn } from './steam/instance.ts';
+import { currentPage, isLoggedIn, steamPage } from './steam/instance.ts';
+import { loadWalletFromBillingInfo } from './steam/wallet.ts';
 import { storageSessionInstance } from './storage/session.ts';
 import { injectCss } from './ui/index.ts';
 
@@ -230,6 +232,52 @@ export function bootstrap(): void {
         #see_settings_modal input[type="number"] { width: 100px; }
         #see_settings_modal input[type="checkbox"] { width: 16px; height: 16px; vertical-align: middle; accent-color: #000; }
 
+        /* The listings panel on the redesigned market page -- see src/market/panel.ts. Its rows
+           use the legacy page's class names, but that page's stylesheet is not loaded here, so
+           the layout those names used to get from Steam is restated: cells floated right in
+           markup order inside a fixed 50px row. Scoped to .see_panel so a legacy page, where
+           Steam's own rules still apply, is untouched. */
+        .see_panel { margin: 16px 0; font-size: 12px; color: #c6d4df; }
+        .see_panel .my_market_header { margin-bottom: 8px; }
+        /* Steam's legacy stylesheet drew .item_market_action_button. It is not loaded here. */
+        .see_panel .market_listing_buttons { align-items: center; }
+        .see_panel .item_market_action_button { display: inline-block; border-radius: 2px;
+            cursor: pointer; text-decoration: none; color: #d2efa9;
+            background: linear-gradient(to bottom, #75b022 5%, #588a1b 95%); }
+        .see_panel .item_market_action_button:hover { color: #fff;
+            background: linear-gradient(to bottom, #8ed629 5%, #6aa621 95%); }
+        .see_panel .item_market_action_button_contents { display: block; padding: 0 12px;
+            line-height: 26px; font-size: 12px; }
+        .see_panel_caption { font-size: 16px; color: #fff; }
+        .see_panel_status { margin-left: 10px; color: #8f98a0; }
+        .see_panel .see_progress_row { margin: 6px 0; }
+        .see_panel .market_listing_table_header { height: 28px; line-height: 28px; overflow: hidden;
+            font-size: 11px; color: #8f98a0; }
+        .see_panel .market_listing_table_header > span { cursor: pointer; }
+        /* The header cells are floated like the row cells below them, and an empty float with
+           no height holds no space: the blank cell over the checkboxes collapsed, and PRICE and
+           LISTED ON slid right onto the wrong columns. */
+        .see_panel .market_listing_table_header > .market_listing_right_cell { height: 28px; }
+        .see_panel .market_listing_right_cell { float: right; text-align: center; }
+        .see_panel .market_listing_my_price { width: 121px; }
+        .see_panel .market_listing_listed_date { width: 100px; }
+        .see_panel .market_listing_table_header > .market_listing_edit_buttons { width: 276px; cursor: default; }
+        .see_panel .market_listing_row { position: relative; height: 50px; margin-bottom: 4px;
+            overflow: hidden; background: rgba(0, 0, 0, 0.2); }
+        .see_panel .market_listing_row .market_listing_right_cell { height: 50px; line-height: 50px; }
+        .see_panel .market_listing_edit_buttons.actual_content { position: relative; }
+        /* The legacy row had room for the floated spinner; this one does not, so a float would
+           push the price and date 40px left while a listing is priced. Out of the flow it sits
+           in the same place, against the price column, over the edit cell's empty left edge. */
+        .see_panel .see_row_spinner { position: absolute; top: 0; right: 236px; float: none; }
+        .see_panel .market_listing_cancel_button { height: 50px; }
+        .see_panel .market_listing_item_img { float: left; width: 38px; height: 38px; margin: 6px 10px 6px 6px; }
+        .see_panel .market_listing_item_name_block { overflow: hidden; padding-top: 9px;
+            line-height: 16px; white-space: nowrap; }
+        .see_panel .market_listing_item_name { font-size: 14px; }
+        .see_panel .market_listing_item_name_link { color: #fff; text-decoration: none; }
+        .see_panel .market_listing_game_name { color: #8f98a0; }
+
         #see_page_jump { margin-left: 15px; display: inline-block; }
         #see_page_jump > input { width: 60px; margin-right: 8px; background-color: #1b2838; color: #fff; border: 1px solid #4582a5; padding: 2px 5px; }
     `);
@@ -245,7 +293,25 @@ export function bootstrap(): void {
         }
 
         if (currentPage == PAGE_MARKET || currentPage == PAGE_MARKET_LISTING) {
-            initializeMarketUI();
+            if (steamPage.isNewMarketPage()) {
+                // The redesigned market page is a React app, so the DOM code in
+                // initializeMarketUI() has nothing to attach to. The script draws its own
+                // listings panel instead, once the wallet its prices are formatted and judged
+                // with has arrived. A failed fetch is logged and stops here rather than
+                // throwing.
+                loadWalletFromBillingInfo((error) => {
+                    if (error) {
+                        console.info(
+                            `[Steam Economy Enhancer] Could not load the wallet on the redesigned market page: ${error.message}`,
+                        );
+                        return;
+                    }
+
+                    initializeListingsPanel();
+                });
+            } else {
+                initializeMarketUI();
+            }
         }
 
         if (currentPage == PAGE_TRADEOFFER) {

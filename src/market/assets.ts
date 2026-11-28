@@ -5,8 +5,28 @@
 
 import { steamPage } from '../steam/instance.ts';
 import { replaceNonNumbers } from '../util/numbers.ts';
+import type { SellListing } from './myListings.ts';
 import { getListingFromLists } from './rows.ts';
 import $ from 'jquery';
+
+// Where a listing's facts come from on the redesigned market page.
+//
+// That page has no listing markup and no g_rgAssets to read a listing back out of. The panel
+// in panel.ts keeps the records it rendered and registers the lookup here. On a legacy page
+// nothing is registered, the lookup answers undefined, and every reader falls through to
+// Steam's markup as before. Registered rather than imported because panel.ts sits above this
+// module in the import graph.
+export type ListingRecordSource = (listingId: string) => SellListing | undefined;
+
+let recordSource: ListingRecordSource | null = null;
+
+export function setListingRecordSource(source: ListingRecordSource | null): void {
+    recordSource = source;
+}
+
+export function listingRecordFor(listingId): SellListing | undefined {
+    return recordSource?.(String(listingId));
+}
 
 // Match number part from any currency format
 export const getPriceValueAsInt = (listing) =>
@@ -14,6 +34,19 @@ export const getPriceValueAsInt = (listing) =>
 
 // Gets the asset info (appid/contextid/assetid) based on a listingid.
 export function getAssetInfoFromListingId(listingid) {
+    const record = listingRecordFor(listingid);
+    if (record != null) {
+        // Strings, as the markup path below returns them.
+        return {
+            appid: String(record.appid),
+            contextid: record.contextid,
+            assetid: record.assetid,
+            amount: record.amount,
+            priceBuyer: record.buyerPrice,
+            priceSeller: record.sellerPrice,
+        };
+    }
+
     const listing = getListingFromLists(listingid);
     if (listing == null) {
         return {};

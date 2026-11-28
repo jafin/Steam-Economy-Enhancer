@@ -35,9 +35,20 @@ export function getListingFromLists(listingid): any | undefined {
     return undefined;
 }
 
+// Told about every listing that leaves the lists. The redesigned market page's panel keeps the
+// record each of its rows was drawn from, and a record must not outlive its row. Registered
+// rather than imported because panel.ts sits above this module in the import graph.
+let onListingRemoved: ((listingId: string) => void) | null = null;
+
+export function setListingRemovedListener(listener: ((listingId: string) => void) | null): void {
+    onListingRemoved = listener;
+}
+
 export function removeListingFromLists(listingid) {
     for (let i = 0; i < marketLists.length; i++) {
         marketLists[i].remove('market_listing_item_name', `mylisting_${listingid}_name`);
         marketLists[i].remove('market_listing_item_name', `mbuyorder_${listingid}_name`);
     }
+
+    onListingRemoved?.(String(listingid));
 }

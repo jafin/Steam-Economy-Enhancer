@@ -32,7 +32,7 @@ import {
     salesRate,
     salesVolume,
 } from '../pricing/liquidity.ts';
-import { runQueue } from '../queue/index.ts';
+import { type QueueTask, runQueue } from '../queue/index.ts';
 import {
     SETTING_PRICE_MIN_CHECK_PRICE,
     SETTING_RELIST_AUTOMATICALLY,
@@ -48,6 +48,7 @@ import {
     getAssetInfoFromBuyOrderId,
     getAssetInfoFromListingId,
     getPriceValueAsInt,
+    listingRecordFor,
 } from './assets.ts';
 import { getListingPriceDelta, getListingVerdict, listingState } from './listingState.ts';
 import { addWork, workDone } from './progress.ts';
@@ -233,8 +234,41 @@ export const marketListingsQueue = runQueue(marketListingsQueueWorker, {
     onTaskDone: () => workDone(),
 });
 
+// One sell listing for the pricing pass. On a legacy page the three asset ids find the asset in
+// g_rgAssets and the listing id finds the row. On the redesigned page the listing id also finds
+// the record (see listingRecordFor), which then supplies the asset and the listed price.
+export interface ListingPricingTask extends QueueTask {
+    listingid: string;
+    appid: string | number;
+    contextid: string;
+    assetid: string;
+}
+
+// The two prices Steam itself renders are read back out of its own markup
+// rather than re-formatted from `price`. `price` was parsed *from* that text,
+// so formatting it again would be a round trip through a parser and a locale
+// formatter for no gain -- and any cent it disagreed on would be a cent the
+// user sees change for no reason.
+function steamPriceLabels(listingUI) {
+    const steamPrices = $(
+        '.market_listing_price > span:nth-child(1)',
+        $('.market_listing_my_price', listingUI).last(),
+    );
+
+    return {
+        listed: $('span:nth-child(1)', steamPrices).text().trim(),
+        net: $('span:nth-child(3)', steamPrices).text().trim().replace(/[()]/g, ''),
+    };
+}
+
 export function marketListingsQueueWorker(listing, ignoreErrors, done) {
-    const asset = steamPage.assetFor(listing.appid, listing.contextid, listing.assetid);
+    const record = listingRecordFor(listing.listingid);
+
+    // A record's description carries the fields of a g_rgAssets entry that are read below.
+    const asset: any =
+        record != null
+            ? record.description
+            : steamPage.assetFor(listing.appid, listing.contextid, listing.assetid);
 
     // An asset:
     //{
@@ -308,9 +342,15 @@ export function marketListingsQueueWorker(listing, ignoreErrors, done) {
     };
 
     const game_name = asset.type;
-    const price = getPriceValueAsInt(
-        $('.market_listing_price > span:nth-child(1) > span:nth-child(1)', listingUI).text(),
-    );
+    const price =
+        record != null
+            ? record.buyerPrice
+            : getPriceValueAsInt(
+                  $(
+                      '.market_listing_price > span:nth-child(1) > span:nth-child(1)',
+                      listingUI,
+                  ).text(),
+              );
 
     if (
         price <= Math.round(getSetting(SETTING_PRICE_MIN_CHECK_PRICE) * 100) ||
@@ -421,19 +461,17 @@ export function marketListingsQueueWorker(listing, ignoreErrors, done) {
                         `Relisting would list at ${formatPrice(market.getPriceIncludingFees(sellPriceWithOffset))}.`,
                 );
 
-            // The two prices Steam itself renders are read back out of its own markup
-            // rather than re-formatted from `price`. `price` was parsed *from* that text,
-            // so formatting it again would be a round trip through a parser and a locale
-            // formatter for no gain -- and any cent it disagreed on would be a cent the
-            // user sees change for no reason.
-            const steamPrices = $(
-                '.market_listing_price > span:nth-child(1)',
-                $('.market_listing_my_price', listingUI).last(),
-            );
+            // A record has no Steam text to reuse, so its two prices are formatted here.
+            const labels =
+                record != null
+                    ? {
+                          listed: formatPrice(record.buyerPrice),
+                          net: formatPrice(record.sellerPrice),
+                      }
+                    : steamPriceLabels(listingUI);
 
             renderPriceCellGrid(listingUI, {
-                listed: $('span:nth-child(1)', steamPrices).text().trim(),
-                net: $('span:nth-child(3)', steamPrices).text().trim().replace(/[()]/g, ''),
+                ...labels,
                 buyOrder: highestBuyOrderPrice,
                 delta: formatPriceDelta(priceDelta),
             });

@@ -1,0 +1,100 @@
+{
+    "data": {
+        "eResult": 1,
+        "bMore": false,
+        "cTotalListings": 1,
+        "rgListings": [
+            {
+                "description": {
+                    "actions": [],
+                    "appid": 753,
+                    "background_color": "",
+                    "classid": "9229617214",
+                    "commodity": true,
+                    "currency": false,
+                    "descriptions": [{ "type": "text", "value": "Never again." }],
+                    "fraudwarnings": [],
+                    "icon_url": "IzMF03bk9WpSBq-S-ekoE33L-iLqGFHVaU25ZzQNQcXdA3g5gM",
+                    "icon_url_large": "IzMF03bk9WpSBq-S-ekoE33L-iLqGFHVaU25ZzQNQcXdA3g5gM",
+                    "instanceid": "0",
+                    "market_actions": [],
+                    "market_bucket_id": "B2280430-6",
+                    "market_fee_app": 2280430,
+                    "market_hash_name": "2280430-The Family",
+                    "market_marketable_restriction": 7,
+                    "market_name": "The Family",
+                    "market_tradable_restriction": 7,
+                    "marketable": true,
+                    "name": "The Family",
+                    "owner_actions": [
+                        {
+                            "link": "https://steamcommunity.com/my/gamecards/2280430/",
+                            "name": "#Profile_ViewBadgeProgress"
+                        },
+                        {
+                            "link": "javascript:GetGooValue( '%contextid%', '%assetid%', 2280430, 6, 0 )",
+                            "name": "#TradingCards_GrindIntoGoo"
+                        }
+                    ],
+                    "owner_descriptions": [],
+                    "sealed": false,
+                    "sealed_type": 0,
+                    "tags": [],
+                    "tradable": true,
+                    "type": "The Berlin Apartment Trading Card"
+                },
+                "listing": {
+                    "active": true,
+                    "asset": {
+                        "amount": "1",
+                        "appid": 753,
+                        "classid": "9229617214",
+                        "contextid": "6",
+                        "currency": false,
+                        "id": "1000001",
+                        "instanceid": "0",
+                        "original_amount": "1",
+                        "status": 2,
+                        "unowned_contextid": "6",
+                        "unowned_id": "1000002"
+                    },
+                    "cancel_reason": 0,
+                    "converted_currencyid": "2021",
+                    "converted_fee": "13",
+                    "converted_fee_per_unit": "13",
+                    "converted_price": "92",
+                    "converted_price_per_unit": "92",
+                    "converted_publisher_fee": "9",
+                    "converted_publisher_fee_per_unit": "9",
+                    "converted_steam_fee": "4",
+                    "converted_steam_fee_per_unit": "4",
+                    "currencyid": "2021",
+                    "enhanced_appearances": [],
+                    "fee": "13",
+                    "fee_per_unit": "13",
+                    "has_pending_price_change": false,
+                    "item_expired": false,
+                    "listingid": "1000000",
+                    "original_amount_listed": "1",
+                    "original_price": "92",
+                    "original_price_per_unit": "92",
+                    "price": "92",
+                    "publisher_fee": "9",
+                    "publisher_fee_app": 2280430,
+                    "publisher_fee_per_unit": "9",
+                    "publisher_fee_percent": 0.10000000149011612,
+                    "status": 1,
+                    "steam_fee": "4",
+                    "steam_fee_per_unit": "4",
+                    "steamid_lister": "76561190000000000",
+                    "time_can_reprice": 0,
+                    "time_created": 1795836504,
+                    "time_finish_hold": 0
+                },
+                "market_low": 105,
+                "recent_price": 64,
+                "recent_price_currency": 21
+            }
+        ]
+    }
+}
