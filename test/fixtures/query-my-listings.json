@@ -26,7 +26,16 @@
                     "market_tradable_restriction": 7,
                     "marketable": true,
                     "name": "The Family",
-                    "owner_actions": [],
+                    "owner_actions": [
+                        {
+                            "link": "https://steamcommunity.com/my/gamecards/2280430/",
+                            "name": "#Profile_ViewBadgeProgress"
+                        },
+                        {
+                            "link": "javascript:GetGooValue( '%contextid%', '%assetid%', 2280430, 6, 0 )",
+                            "name": "#TradingCards_GrindIntoGoo"
+                        }
+                    ],
                     "owner_descriptions": [],
                     "sealed": false,
                     "sealed_type": 0,
