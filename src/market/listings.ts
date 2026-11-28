@@ -496,15 +496,7 @@ export function marketListingsQueueWorker(listing, ignoreErrors, done) {
 
             logConsole(VERDICT_MESSAGES[verdict]);
 
-            // Relisting is not ported to the redesigned page yet. A record-backed listing is
-            // priced and nothing else, whatever the automatic relist setting says.
-            const canRelist = record == null;
-
-            if (
-                canRelist &&
-                verdict == VERDICT_OVERPRICED &&
-                getSetting(SETTING_RELIST_AUTOMATICALLY) == 1
-            ) {
+            if (verdict == VERDICT_OVERPRICED && getSetting(SETTING_RELIST_AUTOMATICALLY) == 1) {
                 queueOverpricedItemListing(listing.listingid);
             }
 

@@ -9,7 +9,9 @@
 // Nothing is read back out of that markup. Every value comes from the store, and the pricing
 // worker, the sort and the asset lookup reach it through the record source registered below.
 //
-// Read-only for now: the panel has no remove or relist control.
+// Remove and relist are the legacy page's own: the same buttons, bound by the same
+// bindListingControls, feeding the same queues. When a listing leaves the list its record
+// leaves the store with it.
 
 import { ERROR_SUCCESS } from '../constants.ts';
 import { formatPrice } from '../pricing/algorithms.ts';
@@ -19,6 +21,7 @@ import { addMarketListings, marketListingsQueue, type ListingPricingTask } from 
 import { fetchMyListings, type SellListing } from './myListings.ts';
 import { addWork, setProgressBar, setProgressSpinner, workDone } from './progress.ts';
 import { refreshMarketOverpricedButtons } from './relist.ts';
+import { setListingRemovedListener } from './rows.ts';
 import { SPINNER_BARS } from './rowSpinner.ts';
 import { sortMarketListings } from './sort.ts';
 import { bindListingControls, updateMarketSelectAllButton } from './ui.ts';
@@ -35,6 +38,9 @@ export type ListingStore = Map<string, SellListing>;
 export interface ListingsPanel {
     root: HTMLElement;
     store: ListingStore;
+    // Listings Steam sent that could not be read. Kept because the status line that reports
+    // them is rewritten whenever a listing leaves the panel.
+    skipped: number;
 }
 
 const ITEM_IMAGE_URL = 'https://community.fastly.steamstatic.com/economy/image/';
@@ -60,6 +66,15 @@ export function createListingsPanel(): ListingsPanel {
                 <a class="item_market_action_button item_market_action_button_green select_all market_listing_button">
                     <span class="item_market_action_button_contents">Select all</span>
                 </a>
+                <a class="item_market_action_button item_market_action_button_green remove_selected market_listing_button">
+                    <span class="item_market_action_button_contents">Remove selected</span>
+                </a>
+                <a class="item_market_action_button item_market_action_button_green relist_selected market_listing_button" style="margin-left:auto">
+                    <span class="item_market_action_button_contents">Relist selected</span>
+                </a>
+                <a class="item_market_action_button item_market_action_button_green relist_overpriced market_listing_button">
+                    <span class="item_market_action_button_contents">Relist overpriced (0)</span>
+                </a>
                 <a class="item_market_action_button item_market_action_button_green select_overpriced market_listing_button">
                     <span class="item_market_action_button_contents">Select overpriced (0)</span>
                 </a>
@@ -77,15 +92,21 @@ export function createListingsPanel(): ListingsPanel {
         <div class="market_listing_see"></div>`;
 
     const store: ListingStore = new Map();
+    const panel: ListingsPanel = { root, store, skipped: 0 };
 
     setListingRecordSource((listingId) => store.get(listingId));
+    setListingRemovedListener((listingId) => {
+        if (store.delete(listingId)) {
+            showTotals(panel);
+        }
+    });
     setProgressBar(root.querySelector('progress') as HTMLProgressElement);
     setProgressSpinner(root.querySelector('.see_spinner_small') as HTMLElement);
 
     bindListingControls(root);
     $(root).on('change', '.market_select_item', () => updateMarketSelectAllButton());
 
-    return { root, store };
+    return panel;
 }
 
 export function renderListingRow(listing: SellListing): HTMLElement {
@@ -145,6 +166,25 @@ function setStatus(panel: ListingsPanel, text: string): void {
     $('.see_panel_status', panel.root).text(text);
 }
 
+// The count, units and money of the listings the panel holds.
+function showTotals(panel: ListingsPanel): void {
+    let units = 0;
+    let buyerTotal = 0;
+    let sellerTotal = 0;
+
+    for (const listing of panel.store.values()) {
+        units += listing.amount;
+        buyerTotal += listing.buyerPrice * listing.amount;
+        sellerTotal += listing.sellerPrice * listing.amount;
+    }
+
+    setStatus(
+        panel,
+        `${panel.store.size} [${units}], Listed ${formatPrice(buyerTotal)} · You get ${formatPrice(sellerTotal)}` +
+            (panel.skipped > 0 ? `. ${panel.skipped} could not be read and are not shown.` : ''),
+    );
+}
+
 // Draws the listings and queues the priceable ones for a verdict. Called once per panel:
 // list.js indexes the rows that exist when it is constructed.
 export function showListings(panel: ListingsPanel, listings: SellListing[], skipped = 0): void {
@@ -163,21 +203,8 @@ export function showListings(panel: ListingsPanel, listings: SellListing[], skip
         shown.push(listing);
     }
 
-    let units = 0;
-    let buyerTotal = 0;
-    let sellerTotal = 0;
-
-    for (const listing of shown) {
-        units += listing.amount;
-        buyerTotal += listing.buyerPrice * listing.amount;
-        sellerTotal += listing.sellerPrice * listing.amount;
-    }
-
-    setStatus(
-        panel,
-        `${shown.length} [${units}], Listed ${formatPrice(buyerTotal)} · You get ${formatPrice(sellerTotal)}` +
-            (skipped > 0 ? `. ${skipped} could not be read and are not shown.` : ''),
-    );
+    panel.skipped = skipped;
+    showTotals(panel);
 
     // list.js takes its row template from the first row, so an empty list is not indexed.
     if (shown.length === 0) {

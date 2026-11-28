@@ -10,9 +10,10 @@ import assert from 'node:assert';
 import $ from 'jquery';
 import '../src/vendor/jquery-observe.js';
 import '../src/vendor/jquery.checkboxes.js';
-import { VERDICT_OVERPRICED } from '../src/constants.ts';
+import { COLOR_ERROR, VERDICT_OVERPRICED } from '../src/constants.ts';
 import { getAssetInfoFromListingId, setListingRecordSource } from '../src/market/assets.ts';
-import { marketListingsQueue } from '../src/market/listings.ts';
+import { marketListingsQueue, marketListingsRelistedAssets } from '../src/market/listings.ts';
+import { listingState } from '../src/market/listingState.ts';
 import { parseSellListing, type SellListing } from '../src/market/myListings.ts';
 import {
     createListingsPanel,
@@ -20,7 +21,10 @@ import {
     keepPanelMounted,
     showListings,
 } from '../src/market/panel.ts';
-import { marketLists } from '../src/market/rows.ts';
+import { marketProgress } from '../src/market/progress.ts';
+import { marketOverpricedQueue, marketRelistQueuedListings } from '../src/market/relist.ts';
+import { marketRemoveQueue } from '../src/market/remove.ts';
+import { getListingFromLists, marketLists, setListingRemovedListener } from '../src/market/rows.ts';
 import { request } from '../src/net/request.ts';
 import { applyWallet } from '../src/steam/currency.ts';
 import { storageSessionInstance } from '../src/storage/session.ts';
@@ -68,28 +72,52 @@ function record(
 // showListings starts the real pricing queue, and a worker left waiting on an answer that never
 // comes would hold the one-at-a-time queue for every test after it. afterEach runs the clock
 // forward so the pass finishes inside the test that started it.
-function answerPricingRequests() {
+//
+// `inventory` answers the inventory endpoint a relist reads: a response body, or a number for
+// a request that fails with that HTTP status. `calls` records the settings of every request.
+function answerPricingRequests(
+    inventory: unknown = { success: 1, assets: [], descriptions: [] },
+    calls: any[] = [],
+) {
     vi.useFakeTimers();
 
     const urls: string[] = [];
 
     ($ as any).ajax = (settings: any) => {
         urls.push(settings.url);
+        calls.push(settings);
+
+        const isInventory = settings.url.includes('/inventory/');
+
+        if (isInventory && typeof inventory === 'number') {
+            const failed = { status: inventory, responseText: '' };
+
+            settings.error(failed, 'error', '');
+            settings.complete(failed, 'error');
+
+            return { done: () => undefined, fail: () => undefined, always: () => undefined };
+        }
 
         const xhr = { status: 200, responseText: '' };
-        const data = settings.url.includes('/market/pricehistory/')
-            ? { success: true, prices: [] }
-            : {
-                  data: {
-                      success: true,
-                      data: {
-                          amtMinSellOrder: '100',
-                          amtMaxBuyOrder: '80',
-                          rgCompactBuyOrders: [],
-                          rgCompactSellOrders: [],
-                      },
-                  },
-              };
+        const data = isInventory
+            ? inventory
+            : settings.url.includes('/market/sellitem/')
+              ? { success: true }
+              : settings.url.includes('/market/removelisting/')
+                ? {}
+                : settings.url.includes('/market/pricehistory/')
+                  ? { success: true, prices: [] }
+                  : {
+                        data: {
+                            success: true,
+                            data: {
+                                amtMinSellOrder: '100',
+                                amtMaxBuyOrder: '80',
+                                rgCompactBuyOrders: [],
+                                rgCompactSellOrders: [],
+                            },
+                        },
+                    };
 
         settings.success(data, 'success', xhr);
         settings.complete(xhr, 'success');
@@ -123,6 +151,59 @@ const rowIds = (root: HTMLElement) =>
         .toArray()
         .map((el) => el.id);
 
+// The inventory as Steam answers it once listing `listingId`'s item has come back: the item
+// under each of `assetIds`, among a card that is something else.
+function inventoryHolding(hashName: string, assetIds: string[]) {
+    return {
+        success: 1,
+        assets: [
+            { appid: 753, contextid: '6', assetid: 'unrelated', classid: '1', instanceid: '0' },
+            ...assetIds.map((assetid) => ({
+                appid: 753,
+                contextid: '6',
+                assetid,
+                classid: '2',
+                instanceid: '0',
+                amount: '1',
+            })),
+        ],
+        descriptions: [
+            { appid: 753, classid: '1', instanceid: '0', market_hash_name: 'Something Else' },
+            { appid: 753, classid: '2', instanceid: '0', market_hash_name: hashName },
+        ],
+    };
+}
+
+// The redesigned page has no g_steamID. steamPage reads the fake window it was built from,
+// so the page is made to look like the redesigned one by changing that window.
+const steamWindow: any = (globalThis as any).unsafeWindow;
+const legacySteamId = steamWindow.g_steamID;
+const NEW_PAGE_STEAM_ID = '76561190000000042';
+
+function asRedesignedPage() {
+    delete steamWindow.g_steamID;
+    steamWindow.UserConfig = { logged_in: true, steamid: NEW_PAGE_STEAM_ID };
+}
+
+// A panel on the page with its listings priced, which is when a relist has a price to use.
+async function pricedPanel(listings: SellListing[]) {
+    const panel = createListingsPanel();
+
+    document.body.append(panel.root);
+    showListings(panel, listings);
+    await vi.advanceTimersByTimeAsync(10000);
+
+    return panel;
+}
+
+const tick = (panel: { root: HTMLElement }, listingId: string) =>
+    $(`#mylisting_${listingId} .market_select_item`, panel.root).prop('checked', true);
+
+const paths = (calls: any[]) => calls.map((settings) => new URL(settings.url).pathname);
+
+// Past the longest backoff a queue takes after repeated failures, twice over.
+const SETTLE_MS = 120000;
+
 const realAjax = ($ as any).ajax;
 let stopMounting: (() => void) | null = null;
 
@@ -133,15 +214,28 @@ beforeEach(async () => {
     ajaxCalls.length = 0;
     localStorage.clear();
     await storageSessionInstance().clear();
+    asRedesignedPage();
 
     // The fixture was captured on an AUD wallet.
     applyWallet({ wallet_currency: 21, wallet_country: 'AU' } as any);
 });
 
 afterEach(async () => {
+    // Long enough for a queue to come out of the backoff two failures in a row put it in. A
+    // queue left waiting when the fake clock goes would never take another task.
     if (vi.isFakeTimers()) {
-        await vi.advanceTimersByTimeAsync(10000);
+        await vi.advanceTimersByTimeAsync(SETTLE_MS);
     }
+
+    marketOverpricedQueue.kill();
+    marketRemoveQueue.kill();
+    marketRelistQueuedListings.clear();
+    marketListingsRelistedAssets.length = 0;
+    marketProgress.relistTotal = 0;
+    marketProgress.relistDone = 0;
+    setListingRemovedListener(null);
+    steamWindow.g_steamID = legacySteamId;
+    delete steamWindow.UserConfig;
 
     stopMounting?.();
     stopMounting = null;
@@ -322,34 +416,247 @@ test('only active listings in the wallet currency are priced', async () => {
     );
 });
 
-test('the panel offers no way to remove or relist, and never asks Steam to', async () => {
-    // Automatic relisting on: on a legacy page an overpriced verdict would queue a relist.
-    localStorage.setItem('SETTING_RELIST_AUTOMATICALLY', '1');
-    const urls = answerPricingRequests();
-
+test('the panel carries the legacy remove and relist buttons', () => {
+    answerPricingRequests();
     const panel = createListingsPanel();
 
-    document.body.append(panel.root);
-    showListings(panel, [record('11'), record('22', { name: 'Bravo' })]);
+    assert.deepStrictEqual(
+        $('.market_listing_buttons .item_market_action_button_contents', panel.root)
+            .toArray()
+            .map((el) => $(el).text()),
+        [
+            'Select all',
+            'Remove selected',
+            'Relist selected',
+            'Relist overpriced (0)',
+            'Select overpriced (0)',
+        ],
+    );
+});
+
+test('relist selected removes the listing, finds the item in the inventory and sells it at the queued price', async () => {
+    const calls: any[] = [];
+
+    answerPricingRequests(inventoryHolding('2280430-The Family', ['returned-1']), calls);
+
+    const panel = await pricedPanel([record('11'), record('22', { name: 'Bravo' })]);
+    const sellPrice = listingState.get('11').sellPrice;
+
+    assert.ok(sellPrice > 0);
+    calls.length = 0;
+
+    tick(panel, '11');
+    $('.relist_selected > span', panel.root).trigger('click');
+    await vi.advanceTimersByTimeAsync(5000);
+
+    assert.deepStrictEqual(paths(calls), [
+        '/market/removelisting/11',
+        `/inventory/${NEW_PAGE_STEAM_ID}/753/6`,
+        '/market/sellitem/',
+    ]);
+    assert.strictEqual(calls[0].type, 'POST');
+    assert.strictEqual(
+        calls[1].url,
+        `https://steamcommunity.com/inventory/${NEW_PAGE_STEAM_ID}/753/6?l=english&count=2000`,
+    );
+    assert.strictEqual(calls[1].type, 'GET');
+
+    const sold = calls[2].data;
+
+    assert.strictEqual(sold.assetid, 'returned-1');
+    assert.strictEqual(sold.price, sellPrice);
+    assert.strictEqual(sold.appid, '753');
+    assert.strictEqual(sold.contextid, '6');
+    assert.strictEqual(sold.amount, 1);
+    assert.deepStrictEqual(marketListingsRelistedAssets, ['returned-1']);
+
+    // The row and its record leave together, three seconds after the sell.
+    await vi.advanceTimersByTimeAsync(5000);
+
+    assert.deepStrictEqual(rowIds(panel.root), ['mylisting_22']);
+    assert.deepStrictEqual([...panel.store.keys()], ['22']);
+    assert.match($('.see_panel_status', panel.root).text(), /^1 \[1\], Listed 105 · You get 92/);
+});
+
+test('a relist passes over a copy already relisted in this run', async () => {
+    const calls: any[] = [];
+
+    answerPricingRequests(
+        inventoryHolding('2280430-The Family', ['returned-1', 'returned-2']),
+        calls,
+    );
+
+    const panel = await pricedPanel([record('11')]);
+
+    marketListingsRelistedAssets.push('returned-1');
+    calls.length = 0;
+
+    tick(panel, '11');
+    $('.relist_selected > span', panel.root).trigger('click');
+    await vi.advanceTimersByTimeAsync(5000);
+
+    assert.strictEqual(calls.at(-1).url, 'https://steamcommunity.com/market/sellitem/');
+    assert.strictEqual(calls.at(-1).data.assetid, 'returned-2');
+});
+
+test('a relist whose item is not in the inventory fails with nothing sold, and says the item is unlisted', async () => {
+    const calls: any[] = [];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    answerPricingRequests(inventoryHolding('2280430-Not This One', ['returned-1']), calls);
+
+    const panel = await pricedPanel([record('11')]);
+
+    calls.length = 0;
+
+    tick(panel, '11');
+    $('.relist_selected > span', panel.root).trigger('click');
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    // One removal, and the inventory read again by the single forced retry.
+    assert.deepStrictEqual(paths(calls), [
+        '/market/removelisting/11',
+        `/inventory/${NEW_PAGE_STEAM_ID}/753/6`,
+        `/inventory/${NEW_PAGE_STEAM_ID}/753/6`,
+    ]);
+    assert.strictEqual(
+        $('#mylisting_11 .actual_content', panel.root).css('background'),
+        $('<div>').css('background', COLOR_ERROR).css('background'),
+    );
+    assert.ok(panel.store.has('11'), 'the row stays, so does its record');
+    assert.strictEqual(errors.mock.calls.length, 1);
+    assert.match(
+        String(errors.mock.calls[0][0]),
+        /removed the listing of "The Family" \(2280430-The Family, listing 11\) but could not list it again/,
+    );
+
+    errors.mockRestore();
+});
+
+test('an inventory that will not load after the removal fails the relist and says the item is unlisted', async () => {
+    const calls: any[] = [];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    answerPricingRequests(500, calls);
+
+    const panel = await pricedPanel([record('11')]);
+
+    calls.length = 0;
+
+    tick(panel, '11');
+    $('.relist_selected > span', panel.root).trigger('click');
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    assert.deepStrictEqual(paths(calls), [
+        '/market/removelisting/11',
+        `/inventory/${NEW_PAGE_STEAM_ID}/753/6`,
+        `/inventory/${NEW_PAGE_STEAM_ID}/753/6`,
+    ]);
+    assert.strictEqual(
+        $('#mylisting_11 .actual_content', panel.root).css('background'),
+        $('<div>').css('background', COLOR_ERROR).css('background'),
+    );
+    assert.strictEqual(errors.mock.calls.length, 1);
+    assert.match(String(errors.mock.calls[0][0]), /"The Family".*sell it again by hand/);
+
+    errors.mockRestore();
+});
+
+test('a relist with no Steam id to look the inventory up under stops before removing the listing', async () => {
+    const calls: any[] = [];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    answerPricingRequests(undefined, calls);
+
+    const panel = await pricedPanel([record('11')]);
+
+    delete steamWindow.UserConfig;
+    calls.length = 0;
+
+    tick(panel, '11');
+    $('.relist_selected > span', panel.root).trigger('click');
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    assert.deepStrictEqual(paths(calls), []);
+    assert.strictEqual(errors.mock.calls.length, 0, 'nothing was removed, so nothing to report');
+
+    errors.mockRestore();
+});
+
+test('remove selected removes the listing and drops its row and its record', async () => {
+    const calls: any[] = [];
+
+    answerPricingRequests(undefined, calls);
+
+    const panel = await pricedPanel([record('11'), record('22', { name: 'Bravo' })]);
+
+    calls.length = 0;
+
+    tick(panel, '22');
+    $('.remove_selected > span', panel.root).trigger('click');
     await vi.advanceTimersByTimeAsync(10000);
+
+    assert.deepStrictEqual(paths(calls), ['/market/removelisting/22']);
+    assert.strictEqual(calls[0].type, 'POST');
+    assert.deepStrictEqual(rowIds(panel.root), ['mylisting_11']);
+    assert.strictEqual(getListingFromLists('22'), undefined);
+    assert.deepStrictEqual([...panel.store.keys()], ['11']);
+    assert.match($('.see_panel_status', panel.root).text(), /^1 \[1\], Listed 105 · You get 92/);
+});
+
+test('relist overpriced relists every overpriced row and no other', async () => {
+    const calls: any[] = [];
+
+    answerPricingRequests(inventoryHolding('2280430-The Family', ['returned-1']), calls);
+
+    // 22 is listed under the lowest sell order, so it is not overpriced.
+    const panel = await pricedPanel([
+        record('11'),
+        record('22', { name: 'Bravo', sellerPrice: 50 }),
+    ]);
 
     assert.ok($('#mylisting_11', panel.root).hasClass(VERDICT_OVERPRICED));
-    assert.strictEqual(
-        $('.remove_selected, .relist_selected, .relist_overpriced, .market_relist_auto', panel.root)
-            .length,
-        0,
-    );
-    assert.doesNotMatch($(panel.root).text(), /remove|relist/i);
+    assert.ok(!$('#mylisting_22', panel.root).hasClass(VERDICT_OVERPRICED));
+    calls.length = 0;
 
-    // Every control the panel does have, exercised with everything selected.
-    $('.market_listing_buttons .item_market_action_button_contents', panel.root).trigger('click');
-    $('.market_overpriced_filter', panel.root).prop('checked', true).trigger('change');
-    await vi.advanceTimersByTimeAsync(10000);
+    $('.relist_overpriced > span', panel.root).trigger('click');
+    await vi.advanceTimersByTimeAsync(5000);
 
-    assert.ok(urls.length > 0);
+    assert.deepStrictEqual(paths(calls), [
+        '/market/removelisting/11',
+        `/inventory/${NEW_PAGE_STEAM_ID}/753/6`,
+        '/market/sellitem/',
+    ]);
+});
+
+test('automatic relisting relists an overpriced listing on the redesigned page when the setting is on', async () => {
+    localStorage.setItem('SETTING_RELIST_AUTOMATICALLY', '1');
+
+    const calls: any[] = [];
+
+    answerPricingRequests(inventoryHolding('2280430-The Family', ['returned-1']), calls);
+    await pricedPanel([record('11')]);
+
+    assert.ok(paths(calls).includes('/market/removelisting/11'), `got ${paths(calls).join(', ')}`);
+    assert.strictEqual(calls.at(-1).url, 'https://steamcommunity.com/market/sellitem/');
+    assert.strictEqual(calls.at(-1).data.assetid, 'returned-1');
+    assert.strictEqual(calls.at(-1).data.price, listingState.get('11').sellPrice);
+});
+
+test('with automatic relisting off an overpriced listing is priced and left alone', async () => {
+    localStorage.setItem('SETTING_RELIST_AUTOMATICALLY', '0');
+
+    const calls: any[] = [];
+
+    answerPricingRequests(undefined, calls);
+
+    const panel = await pricedPanel([record('11')]);
+
+    assert.ok($('#mylisting_11', panel.root).hasClass(VERDICT_OVERPRICED));
+    assert.ok(calls.length > 0);
     assert.ok(
-        urls.every((url) => !/removelisting|sellitem|cancelbuyorder/i.test(url)),
-        `only pricing reads may reach Steam, got ${urls.join(', ')}`,
+        calls.every((settings) => !/removelisting|sellitem|\/inventory\//.test(settings.url)),
+        `only pricing reads may reach Steam, got ${paths(calls).join(', ')}`,
     );
 });
 
