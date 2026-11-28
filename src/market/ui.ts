@@ -31,9 +31,9 @@ export function updateMarketSelectAllButton() {
     });
 }
 
-// The controls that only read and select: the column sort, the select buttons and the
-// overpriced filter. Apart from initializeMarketUI so the redesigned market page's panel, which
-// must not remove or relist anything yet, can bind exactly these to its own markup.
+// The controls over a list of listings: the column sort, the select buttons, the overpriced
+// filter, and remove and relist. Apart from initializeMarketUI so the redesigned market page's
+// panel binds the same handlers to its own markup, and so feeds the same queues.
 export function bindListingControls(scope: Document | HTMLElement) {
     $('.market_listing_table_header', scope).on('click', 'span', function () {
         if (
@@ -155,6 +155,76 @@ export function bindListingControls(scope: Document | HTMLElement) {
         updateMarketSelectAllButton();
         refreshMarketOverpricedButtons();
     });
+
+    $('.remove_selected', scope).on('click', '*', function () {
+        const selection = selectionFor(this);
+
+        if (selection == null) {
+            return;
+        }
+
+        const { rows } = selection;
+        for (let i = 0; i < rows.length; i++) {
+            if ($('.market_select_item', $(rows[i].elm)).prop('checked')) {
+                const listingid = replaceNonNumbers(rows[i].values().market_listing_item_name);
+
+                const listing = getListingFromLists(listingid);
+                if (listing == null) {
+                    continue;
+                }
+
+                const listingUI = $(listing.elm);
+
+                // Already on its way out. A second click, or a second selection, queued it
+                // again, and the second removelisting hit a listing that was already gone and
+                // counted towards the request breaker.
+                if (listingUI.hasClass('removing')) {
+                    continue;
+                }
+
+                listingUI.addClass('removing');
+
+                marketRemoveQueue.push({ listingid });
+                addWork(1);
+            }
+        }
+    });
+
+    $('.relist_overpriced', scope).on('click', '*', function () {
+        if ($(this).closest('.relist_overpriced').hasClass('see_button_busy')) {
+            return;
+        }
+
+        const selection = selectionFor(this);
+
+        if (selection == null) {
+            return;
+        }
+
+        const { rows } = selection;
+        for (let i = 0; i < rows.length; i++) {
+            if ($(rows[i].elm).hasClass(VERDICT_OVERPRICED)) {
+                const listingid = replaceNonNumbers(rows[i].values().market_listing_item_name);
+                queueOverpricedItemListing(listingid);
+            }
+        }
+    });
+
+    $('.relist_selected', scope).on('click', '*', function () {
+        const selection = selectionFor(this);
+
+        if (selection == null) {
+            return;
+        }
+
+        const { rows } = selection;
+        for (let i = 0; i < rows.length; i++) {
+            if ($(rows[i].elm) && $('.market_select_item', $(rows[i].elm)).prop('checked')) {
+                const listingid = replaceNonNumbers(rows[i].values().market_listing_item_name);
+                queueOverpricedItemListing(listingid);
+            }
+        }
+    });
 }
 
 // Initialize the market UI.
@@ -215,78 +285,8 @@ export function initializeMarketUI() {
 
     bindListingControls(document);
 
-    $('.remove_selected').on('click', '*', function () {
-        const selection = selectionFor(this);
-
-        if (selection == null) {
-            return;
-        }
-
-        const { rows } = selection;
-        for (let i = 0; i < rows.length; i++) {
-            if ($('.market_select_item', $(rows[i].elm)).prop('checked')) {
-                const listingid = replaceNonNumbers(rows[i].values().market_listing_item_name);
-
-                const listing = getListingFromLists(listingid);
-                if (listing == null) {
-                    continue;
-                }
-
-                const listingUI = $(listing.elm);
-
-                // Already on its way out. A second click, or a second selection, queued it
-                // again, and the second removelisting hit a listing that was already gone and
-                // counted towards the request breaker.
-                if (listingUI.hasClass('removing')) {
-                    continue;
-                }
-
-                listingUI.addClass('removing');
-
-                marketRemoveQueue.push({ listingid });
-                addWork(1);
-            }
-        }
-    });
-
     $('.market_relist_auto').change(() => {
         setSetting(SETTING_RELIST_AUTOMATICALLY, $('.market_relist_auto').is(':checked') ? 1 : 0);
-    });
-
-    $('.relist_overpriced').on('click', '*', function () {
-        if ($(this).closest('.relist_overpriced').hasClass('see_button_busy')) {
-            return;
-        }
-
-        const selection = selectionFor(this);
-
-        if (selection == null) {
-            return;
-        }
-
-        const { rows } = selection;
-        for (let i = 0; i < rows.length; i++) {
-            if ($(rows[i].elm).hasClass(VERDICT_OVERPRICED)) {
-                const listingid = replaceNonNumbers(rows[i].values().market_listing_item_name);
-                queueOverpricedItemListing(listingid);
-            }
-        }
-    });
-
-    $('.relist_selected').on('click', '*', function () {
-        const selection = selectionFor(this);
-
-        if (selection == null) {
-            return;
-        }
-
-        const { rows } = selection;
-        for (let i = 0; i < rows.length; i++) {
-            if ($(rows[i].elm) && $('.market_select_item', $(rows[i].elm)).prop('checked')) {
-                const listingid = replaceNonNumbers(rows[i].values().market_listing_item_name);
-                queueOverpricedItemListing(listingid);
-            }
-        }
     });
 
     $('#see_settings').remove();
