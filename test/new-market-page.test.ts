@@ -113,7 +113,9 @@ test('bootstrap on the redesigned page fetches the wallet, then shows the listin
     info.mockRestore();
     document.body.innerHTML = '';
     (window as any).happyDOM.setURL('https://steamcommunity.com/market/');
-});
+    // Re-imports the whole module graph, which under a full parallel run takes about as long
+    // as the default five seconds: 4.6 to 5.2 s measured, against 1.4 s on its own.
+}, 20000);
 
 test('a failed wallet fetch reports the error and does not throw', async () => {
     const { loadWalletFromBillingInfo } = await import('../src/steam/wallet.ts');
