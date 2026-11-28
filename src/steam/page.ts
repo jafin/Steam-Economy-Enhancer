@@ -12,6 +12,7 @@
 // sides.
 
 import $ from 'jquery';
+import { formatCurrency, getCurrencyCode } from './currencyData.ts';
 
 // Steam adds `style="display:none"` to inventory pages and items while a search filters
 // them out. Both the read side below (selectedAssetIds) and the write sides in
@@ -34,18 +35,31 @@ export function pickSellListingsHeader(anchored, all) {
 export function createSteamPage(win: any) {
     return {
         // Session / config
+        //
+        // Steam's redesigned market page is a server-rendered React app that defines none of
+        // the legacy globals. It does expose SSR (the render payload), UserConfig and Config,
+        // and those are what the fallbacks below read.
+        isNewMarketPage: () => typeof win.SSR !== 'undefined' && win.SSR != null,
         isLoggedIn: () =>
             (typeof win.g_rgWalletInfo !== 'undefined' && win.g_rgWalletInfo != null) ||
-            (typeof win.g_bLoggedIn !== 'undefined' && win.g_bLoggedIn),
+            (typeof win.g_bLoggedIn !== 'undefined' && win.g_bLoggedIn) ||
+            win.UserConfig?.logged_in === true,
         countryCode: () =>
-            typeof win.g_strCountryCode !== 'undefined' ? win.g_strCountryCode : undefined,
+            typeof win.g_strCountryCode !== 'undefined'
+                ? win.g_strCountryCode
+                : win.Config?.COUNTRY,
         walletInfo: () => win.g_rgWalletInfo,
         appContextData: () => win.g_rgAppContextData,
         inventoryLoadUrl: () => win.g_strInventoryLoadURL || undefined,
         profileUrl: () => win.g_strProfileURL || undefined,
-        currencyCode: (currencyId) => win.GetCurrencyCode(currencyId),
+        currencyCode: (currencyId) =>
+            typeof win.GetCurrencyCode === 'function'
+                ? win.GetCurrencyCode(currencyId)
+                : getCurrencyCode(currencyId),
         formatPrice: (valueInCents, currencyCode, currencyCountry) =>
-            win.v_currencyformat(valueInCents, currencyCode, currencyCountry),
+            typeof win.v_currencyformat === 'function'
+                ? win.v_currencyformat(valueInCents, currencyCode, currencyCountry)
+                : formatCurrency(valueInCents, currencyCode, currencyCountry),
         parsePriceText: (text) => win.GetPriceValueAsInt(text),
         showDialog: (title, html) => win.ShowDialog(title, html),
         showConfirmDialog: (title, html) => win.ShowConfirmDialog(title, html),
