@@ -32,7 +32,7 @@ import { storageSessionInstance } from '../src/storage/session.ts';
 import { ajaxCalls } from './fakes/ajax.ts';
 
 import fixture from './fixtures/query-my-listings.json';
-const rawListing: any = (fixture as any).data.rgListings[0];
+const rawListing: any = (fixture as any).data.rgItems[0];
 
 // The fixture's listing, with the fields a test cares about replaced. Prices are what the
 // seller receives per unit; the fixture's fees (4 + 9) are added on top for the buyer.
