@@ -99,9 +99,12 @@ export function buildOrderBook(data) {
             orderBook.amtMinSellOrder != null ? parseInt(orderBook.amtMinSellOrder, 10) : 0,
         buy_order_graph: buildGraph(orderBook.rgCompactBuyOrders),
         sell_order_graph: buildGraph(orderBook.rgCompactSellOrders),
-        cBuyOrders: orderBook.cBuyOrders,
-        cSellOrders: orderBook.cSellOrders,
-        eCurrency: orderBook.eCurrency,
+        // Left out, not written as undefined, when Steam omits them: this object is stored in
+        // the session cache, and localspace rejects a value with undefined anywhere in it, so
+        // the item would silently never be cached. Nothing reads a missing count differently.
+        ...(orderBook.cBuyOrders !== undefined && { cBuyOrders: orderBook.cBuyOrders }),
+        ...(orderBook.cSellOrders !== undefined && { cSellOrders: orderBook.cSellOrders }),
+        ...(orderBook.eCurrency !== undefined && { eCurrency: orderBook.eCurrency }),
     };
 }
 
@@ -398,7 +401,7 @@ SteamMarket.prototype.getCurrentPriceHistory = function (appid, market_name, cal
 
         // Store the price history in the session storage.
         //
-        // Caught, not awaited. localforage rejects when the browser refuses site data or the
+        // Caught, not awaited. localspace rejects when the browser refuses site data or the
         // quota is exceeded, and this runs inside an ajax callback with nothing above it to
         // catch that -- an unhandled rejection, and the caching silently stopping with no
         // explanation. clearPriceCache in storage/session.ts already models this shape.

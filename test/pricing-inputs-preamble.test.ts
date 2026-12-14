@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 // Runs the preamble to completion: two sequential market-prefixed requests, each delayed
-// by REQUEST_DELAY_MARKET (net/request.ts), plus whatever localforage takes to answer the
+// by REQUEST_DELAY_MARKET (net/request.ts), plus whatever localspace takes to answer the
 // cache read that precedes them. Generous on purpose -- this is about flushing the chain,
 // not timing it.
 async function flush() {

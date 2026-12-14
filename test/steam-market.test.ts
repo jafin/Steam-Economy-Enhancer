@@ -411,7 +411,7 @@ test('getCurrentOrderBook reports an order book with no sell side without cachin
 
 // --- a cache write that fails ------------------------------------------------------------
 //
-// localforage rejects when the browser refuses site data or the quota is exceeded. These two
+// localspace rejects when the browser refuses site data or the quota is exceeded. These two
 // writes happen inside an ajax callback with nothing above them to catch that, so an
 // uncaught rejection was both an unhandled rejection in the console and the caching silently
 // stopping with no explanation.
@@ -448,7 +448,7 @@ test('the price-history cache write has a rejection handler attached', () => {
     assert.strictEqual(
         tracked.state.handled,
         true,
-        'an uncaught localforage rejection escapes an ajax callback with nothing above it',
+        'an uncaught localspace rejection escapes an ajax callback with nothing above it',
     );
 
     tracked.restore();

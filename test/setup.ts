@@ -8,7 +8,7 @@
 // time, and it sits under most of src/, not just main.ts: pricing/algorithms.ts is one of
 // the modules test files now import directly that still reaches it.
 //
-// happy-dom supplies a real document and window, and jQuery, localforage, luxon, async and
+// happy-dom supplies a real document and window, and jQuery, localspace, luxon, async and
 // list.js all run for real. Only two things are faked: Steam's own page globals, which have
 // no real implementation available, and $.ajax, which has one and must not be allowed to
 // use it. See test/fakes/.
@@ -22,6 +22,24 @@ import { installFakeAjax } from './fakes/ajax.ts';
 // imported -- module imports are evaluated before the importing module's body.
 (globalThis as any).jQuery = $;
 (globalThis as any).$ = $;
+
+// localspace captures the getters of Blob.prototype.size and .type when it loads, to recognise
+// binary values without trusting an object's own properties. In browsers, and in the spec,
+// both are accessors on the prototype; happy-dom makes 	ype a plain instance property, so
+// the descriptor has no getter and the import throws. This gives happy-dom's Blob the accessor
+// the spec has. The setter is needed because happy-dom's own constructor assigns this.type.
+const blobType = new WeakMap<object, string>();
+if (typeof Object.getOwnPropertyDescriptor(Blob.prototype, 'type')?.get !== 'function') {
+    Object.defineProperty(Blob.prototype, 'type', {
+        configurable: true,
+        get(this: object) {
+            return blobType.get(this) ?? '';
+        },
+        set(this: object, value: string) {
+            blobType.set(this, value);
+        },
+    });
+}
 
 (globalThis as any).unsafeWindow = fakeSteamWindow();
 

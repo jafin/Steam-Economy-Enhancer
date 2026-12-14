@@ -1,7 +1,7 @@
 // Steam Economy Enhancer -- script body.
 //
 // Ported verbatim from the single-IIFE code.user.js. The userscript metadata block now
-// lives in userscript.config.ts, and the jQuery/async/localforage/luxon/list.js globals
+// lives in userscript.config.ts, and the jQuery/async/localspace/luxon/list.js globals
 // that were IIFE parameters or bare @require globals are imports, mapped back to those
 // same window globals at build time by vite-plugin-monkey's externalGlobals. That mapping
 // is what makes $.noConflict(true) below safe: the bundler captures jQuery into a local

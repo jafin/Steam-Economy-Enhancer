@@ -39,7 +39,8 @@ export const userscript: MonkeyUserScript = {
     require: [
         'https://cdnjs.cloudflare.com/ajax/libs/jquery/4.1.0/jquery.min.js',
         'https://cdnjs.cloudflare.com/ajax/libs/async/3.2.6/async.js',
-        'https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js',
+        // localspace is not on cdnjs; jsDelivr serves the npm package as published.
+        'https://cdn.jsdelivr.net/npm/localspace@3.0.1/dist/index.umd.js',
         'https://cdnjs.cloudflare.com/ajax/libs/luxon/3.7.2/luxon.min.js',
         'https://cdnjs.cloudflare.com/ajax/libs/list.js/2.3.1/list.js',
     ],
@@ -61,7 +62,10 @@ export const userscript: MonkeyUserScript = {
 export const externalGlobals = {
     jquery: 'jQuery',
     async: 'async',
-    localforage: 'localforage',
+    // The UMD build defines Localspace as the module namespace, marked __esModule, so the
+    // bundle's interop takes `import localspace from 'localspace'` to be its .default: the
+    // ready-made instance, as localforage's global was.
+    localspace: 'Localspace',
     luxon: 'luxon',
     'list.js': 'List',
 };

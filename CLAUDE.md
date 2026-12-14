@@ -39,7 +39,7 @@ locally; keep it that way.
 `userscript.config.ts` holds the `// ==UserScript==` metadata. `vite.config.ts` feeds it to
 `vite-plugin-monkey`, which generates the header and bundles `src/main.ts`.
 
-Five libraries — jQuery, async, localforage, luxon, list.js — are **`@require`d from a CDN,
+Five libraries — jQuery, async, localspace, luxon, list.js — are **`@require`d from a CDN,
 not bundled**. Source imports them normally (`import $ from 'jquery'`); `externalGlobals`
 in `userscript.config.ts` maps each specifier back to the window global its `@require` defines.
 The packages are installed as devDependencies only so TypeScript can type them and
@@ -140,7 +140,7 @@ fails while the fixture keeps passing, and that disagreement is the signal. Keep
 
 ## Tests
 
-vitest with happy-dom. jQuery, localforage, luxon, async and list.js all run **for real**; only
+vitest with happy-dom. jQuery, localspace, luxon, async and list.js all run **for real**; only
 Steam's page globals and `$.ajax` are faked, in `test/fakes/`.
 
 `test/setup.ts` installs the Steam page globals and replaces `$.ajax` with a recorder before
