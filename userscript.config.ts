@@ -37,7 +37,7 @@ export const userscript: MonkeyUserScript = {
         'https://steamcommunity.com/tradeoffer*',
     ],
     require: [
-        'https://cdnjs.cloudflare.com/ajax/libs/jquery/4.0.0/jquery.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/jquery/4.1.0/jquery.min.js',
         'https://cdnjs.cloudflare.com/ajax/libs/async/3.2.6/async.js',
         'https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js',
         'https://cdnjs.cloudflare.com/ajax/libs/luxon/3.7.2/luxon.min.js',
