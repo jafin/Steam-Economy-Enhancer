@@ -393,10 +393,12 @@ export function marketListingsQueueWorker(listing, ignoreErrors, done) {
             // removal, and it takes text back out of `.market_listing_price` -- which the
             // price sort in sort.ts parses by truncating at the first `(` -- so the sort
             // now sees only what Steam wrote.
-            const highestBuyOrderPrice =
-                orderbook == null || orderbook.highest_buy_order == null
-                    ? '-'
-                    : formatPrice(orderbook.highest_buy_order);
+            //
+            // buildOrderBook writes an absent buy order as 0, as calculateBuyOrderPriceBeforeFees
+            // in pricing/algorithms.ts also allows for, so 0 is "none" here rather than a price.
+            const highestBuyOrderPrice = !orderbook?.highest_buy_order
+                ? '-'
+                : formatPrice(orderbook.highest_buy_order);
 
             logConsole('============================');
             logConsole(JSON.stringify(listing));

@@ -79,6 +79,12 @@ function record(
 function answerPricingRequests(
     inventory: unknown = { success: 1, assets: [], descriptions: [] },
     calls: any[] = [],
+    orderBook: Record<string, unknown> = {
+        amtMinSellOrder: '100',
+        amtMaxBuyOrder: '80',
+        rgCompactBuyOrders: [],
+        rgCompactSellOrders: [],
+    },
 ) {
     vi.useFakeTimers();
 
@@ -108,17 +114,7 @@ function answerPricingRequests(
                 ? {}
                 : settings.url.includes('/market/pricehistory/')
                   ? { success: true, prices: [] }
-                  : {
-                        data: {
-                            success: true,
-                            data: {
-                                amtMinSellOrder: '100',
-                                amtMaxBuyOrder: '80',
-                                rgCompactBuyOrders: [],
-                                rgCompactSellOrders: [],
-                            },
-                        },
-                    };
+                  : { data: { success: true, data: orderBook } };
 
         settings.success(data, 'success', xhr);
         settings.complete(xhr, 'success');
@@ -389,6 +385,28 @@ test('a queued record is priced: the row gets its verdict and both grids', async
     ]);
     assert.strictEqual($('.see_stats_grid .see_grid_cell', row).length, 4);
     assert.strictEqual($('.see_row_spinner', row).length, 0);
+});
+
+test('an item nobody has a buy order for shows the buy order as -, not as a price of 0', async () => {
+    // Steam omits amtMaxBuyOrder when there are no buy orders, and buildOrderBook writes that
+    // absence as 0 for the pricing code, so the label has to treat 0 as "none".
+    answerPricingRequests(undefined, [], {
+        amtMinSellOrder: '100',
+        rgCompactBuyOrders: [],
+        rgCompactSellOrders: [],
+    });
+
+    const panel = createListingsPanel();
+
+    showListings(panel, [record('11')]);
+    await vi.advanceTimersByTimeAsync(10000);
+
+    const buyOrder = $('#mylisting_11 .see_price_grid .see_grid_cell', panel.root)
+        .toArray()
+        .map((el) => [$('.see_grid_label', el).text(), $('.see_grid_value', el).text()])
+        .find(([label]) => label === 'Buy order');
+
+    assert.deepStrictEqual(buyOrder, ['Buy order', '-']);
 });
 
 test('only active listings in the wallet currency are priced', async () => {
