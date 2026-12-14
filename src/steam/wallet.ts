@@ -7,31 +7,41 @@
 // takes it unchanged.
 //
 // This used to be GET /market/userbillinginfo, which answered the same wallet_info unwrapped.
-// Steam removed that endpoint in December 2026 (it now 404s); the RPC wraps its answer in
-// {data: ...}, the same envelope src/market/myListings.ts reads.
+// Steam removed that endpoint in December 2026 (it now 404s).
 
-import { request } from '../net/request.ts';
+import type { RequestTransport } from '../net/request.ts';
+import { ERROR_DATA } from '../constants.ts';
+import type { WalletInfo } from './globals.d.ts';
 import { applyWallet } from './currency.ts';
 import { market } from './market.ts';
+import { queryMarketRpc } from './rpc.ts';
 
-export function loadWalletFromBillingInfo(callback: (error: Error | null) => void): void {
-    request(
-        `${window.location.origin}/market/actions?q=QueryUserBillingInfo&qp=${encodeURIComponent('[]')}`,
-        {
-            method: 'GET',
-            headers: { 'x-valve-request-type': 'queryAction' },
-            responseType: 'json',
-        },
-        (error, response) => {
-            if (error) {
-                callback(error);
+// Declined here means the answer carries no wallet_info object; `success` is not consulted,
+// as it never was for this endpoint. The object is taken as Steam's WalletInfo unchecked, as
+// g_rgWalletInfo always was.
+function readWalletInfo(payload: unknown): WalletInfo | null {
+    const walletInfo = (payload as { wallet_info?: unknown } | null | undefined)?.wallet_info;
+
+    return walletInfo != null && typeof walletInfo === 'object' ? (walletInfo as WalletInfo) : null;
+}
+
+export function loadWalletFromBillingInfo(
+    callback: (error: Error | null) => void,
+    transport?: RequestTransport,
+): void {
+    queryMarketRpc(
+        'actions',
+        'QueryUserBillingInfo',
+        [],
+        readWalletInfo,
+        (errorCode, walletInfo, error) => {
+            if (errorCode === ERROR_DATA) {
+                callback(new Error('QueryUserBillingInfo returned no wallet_info'));
                 return;
             }
 
-            const walletInfo = response?.data?.wallet_info;
-
-            if (walletInfo == null || typeof walletInfo !== 'object') {
-                callback(new Error('QueryUserBillingInfo returned no wallet_info'));
+            if (walletInfo === null) {
+                callback(error ?? new Error('QueryUserBillingInfo failed'));
                 return;
             }
 
@@ -40,5 +50,6 @@ export function loadWalletFromBillingInfo(callback: (error: Error | null) => voi
 
             callback(null);
         },
+        transport,
     );
 }

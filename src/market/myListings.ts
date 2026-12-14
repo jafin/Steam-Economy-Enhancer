@@ -1,12 +1,12 @@
 // The user's own sell listings and buy orders, read from Steam's market RPC.
 //
 // /market/activelistings became a server-rendered React page with no listing markup to scrape.
-// The page itself reads them from /market/actions, and so does this module. Steam's JSON is
-// parsed once, here, into typed records; everything downstream trusts the records.
+// The page itself reads them from the market RPC, and so does this module, through
+// steam/rpc.ts. Steam's JSON is parsed once, here, into typed records; everything downstream
+// trusts the records.
 
-import { ERROR_DATA, ERROR_FAILED, ERROR_SUCCESS } from '../constants.ts';
-import { request, REQUEST_MARKET_PREFIX } from '../net/request.ts';
 import type { RequestTransport } from '../net/request.ts';
+import { queryMarketRpcPages, type FetchResult } from '../steam/rpc.ts';
 import { isRecord, toNumber, toText } from '../util/parse.ts';
 
 // The asset description Steam attaches to a listing or buy order. Pricing code downstream reads
@@ -162,100 +162,9 @@ export function parseBuyOrder(raw: unknown): BuyOrder | null {
     return { buyOrderId, price, quantity, quantityRemaining, walletCurrency, description };
 }
 
-export interface FetchResult<T> {
-    items: T[];
-    // Elements Steam sent that did not parse, dropped rather than thrown on.
-    skipped: number;
-    // Steam's own count; can exceed items.length by the skipped elements.
-    total: number;
-}
-
-// Steam's page asks for page n as {start: n * 50, count: 50}, and works out how many pages there
-// are from cTotal alone; the response has no bMore. Until December 2026 it asked (0, 50) and then
-// (prev.start + prev.count, 25) until bMore was false, and (50, 50) answered HTTP 400. Now (10, 10)
-// and (25, 25) answer 400 while (0, 100) works, and a start at or past cTotal answers 400 too.
-// request()'s breaker trips after five such statuses in five minutes and then stops every request
-// the script makes, so a wrong count is not a harmless failure: ask what Steam's page asks, and
-// never past cTotal. Do not make these configurable.
-//
-// The paging past the first page is read from Steam's bundle, not observed: the account this was
-// checked against had 37 listings, which fit on one.
-const PAGE_COUNT = 50;
-
-const RPC_HEADERS = { 'x-valve-request-type': 'queryAction' };
-
-interface Paging<T> {
-    method: string;
-    // The method's arguments after start and count.
-    extraArgs: unknown[];
-    parse: (raw: unknown) => T | null;
-}
-
-function fetchAllPages<T>(
-    paging: Paging<T>,
-    callback: (errorCode: number | null, result: FetchResult<T> | null) => void,
-    transport?: RequestTransport,
-) {
-    const items: T[] = [];
-    let skipped = 0;
-
-    const fetchPage = (start: number) => {
-        const args = [start, PAGE_COUNT, ...paging.extraArgs];
-        const url = `${REQUEST_MARKET_PREFIX}actions?q=${paging.method}&qp=${encodeURIComponent(
-            JSON.stringify(args),
-        )}`;
-        const options = { method: 'GET', headers: RPC_HEADERS, responseType: 'json' };
-
-        request(
-            url,
-            options,
-            (error, response) => {
-                if (error) {
-                    callback(ERROR_FAILED, null);
-                    return;
-                }
-
-                const payload = response?.data;
-                const page = payload?.rgItems;
-
-                // A non-1 eResult is Steam declining, which must not read as an empty list:
-                // the caller would conclude the user has no listings.
-                if (!isRecord(payload) || payload.eResult !== 1 || !Array.isArray(page)) {
-                    callback(ERROR_DATA, null);
-                    return;
-                }
-
-                for (const raw of page) {
-                    const parsed = paging.parse(raw);
-
-                    if (parsed === null) {
-                        skipped++;
-                    } else {
-                        items.push(parsed);
-                    }
-                }
-
-                const total = toNumber(payload.cTotal);
-                const next = start + PAGE_COUNT;
-
-                // A missing cTotal stops after this page rather than guessing at another.
-                if (total === null || next >= total || page.length === 0) {
-                    callback(ERROR_SUCCESS, {
-                        items,
-                        skipped,
-                        total: total ?? items.length + skipped,
-                    });
-                    return;
-                }
-
-                fetchPage(next);
-            },
-            transport ? { transport } : undefined,
-        );
-    };
-
-    fetchPage(0);
-}
+// A non-1 eResult is Steam declining. Both paged methods report it the same way, but the
+// decision stays here rather than in the RPC module; see docs/adr/0002.
+const declinedUnlessOk = (payload: Record<string, unknown>) => payload.eResult !== 1;
 
 // callback(errorCode, result), as every SteamMarket method reports: ERROR_FAILED when a
 // request failed, ERROR_DATA when Steam answered but not with a usable listing page.
@@ -264,11 +173,12 @@ export function fetchMyListings(
     callback: (errorCode: number | null, result: FetchResult<SellListing> | null) => void,
     transport?: RequestTransport,
 ) {
-    fetchAllPages(
+    queryMarketRpcPages(
         {
             method: 'QueryMyListings',
             // bGetAllData:false returns the counts with an empty list.
             extraArgs: [{ bGetAllData: true, category }],
+            declined: declinedUnlessOk,
             parse: (raw) => parseSellListing(raw, category),
         },
         callback,
@@ -280,10 +190,11 @@ export function fetchMyBuyOrders(
     callback: (errorCode: number | null, result: FetchResult<BuyOrder> | null) => void,
     transport?: RequestTransport,
 ) {
-    fetchAllPages(
+    queryMarketRpcPages(
         {
             method: 'QueryMyBuyOrders',
             extraArgs: [true],
+            declined: declinedUnlessOk,
             parse: parseBuyOrder,
         },
         callback,

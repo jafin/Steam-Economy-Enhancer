@@ -133,89 +133,31 @@ test('malformed listings parse to null rather than throwing', () => {
     assert.strictEqual(parseSellListing({}, 'active'), null);
 });
 
-test('a first fetch asks for (0, 50) with the RPC header and the same-origin market URL', () => {
-    const { transport, calls } = pagedTransport([page(listings(1), 1)]);
+// Paging, the URL and the header are steam/rpc.ts's, tested in steam-rpc.test.ts. What is left
+// here is what this module tells it: the method, the arguments, the declined rule, the parse.
+test('listings ask QueryMyListings for all data in one category, and parse each as that category', () => {
+    const bad = structuredClone(rawListing);
 
-    runFetch((done) => fetchMyListings('active', done, transport));
+    delete bad.listing.asset;
 
-    assert.strictEqual(calls.length, 1);
-    assert.strictEqual(calls[0].type, 'GET');
-    assert.deepStrictEqual(calls[0].headers, { 'x-valve-request-type': 'queryAction' });
-    assert.ok(
-        calls[0].url.startsWith('https://steamcommunity.com/market/actions?q=QueryMyListings'),
-    );
-    assert.deepStrictEqual(pageOf(calls[0]), [0, 50, { bGetAllData: true, category: 'active' }]);
-});
-
-test('a 52-listing total across two pages pages (0, 50) then (50, 50) and keeps order', () => {
     const { transport, calls } = pagedTransport([
-        page(listings(50, 1), 52),
-        page(listings(2, 51), 52),
+        page([...listings(1), bad, ...listings(1, 2)], 3),
     ]);
 
     const { err, result } = runFetch((done) => fetchMyListings('onhold', done, transport));
 
     assert.strictEqual(err, ERROR_SUCCESS);
+    assert.ok(
+        calls[0].url.startsWith('https://steamcommunity.com/market/actions?q=QueryMyListings&'),
+    );
+    assert.deepStrictEqual(pageOf(calls[0]), [0, 50, { bGetAllData: true, category: 'onhold' }]);
     assert.deepStrictEqual(
-        calls.map((c) => pageOf(c).slice(0, 2)),
+        result.items.map((l: any) => [l.listingId, l.category]),
         [
-            [0, 50],
-            [50, 50],
+            ['1', 'onhold'],
+            ['2', 'onhold'],
         ],
     );
-    assert.strictEqual(result.total, 52);
-    assert.deepStrictEqual(
-        result.items.map((l: any) => l.listingId),
-        Array.from({ length: 52 }, (_, i) => String(i + 1)),
-    );
-    assert.strictEqual(result.items[0].category, 'onhold');
-});
-
-test('paging advances 50 at a time until cTotal is covered, and never asks past it', () => {
-    const { transport, calls } = pagedTransport([
-        page(listings(50, 1), 150),
-        page(listings(50, 51), 150),
-        page(listings(50, 101), 150),
-    ]);
-
-    const { result } = runFetch((done) => fetchMyListings('active', done, transport));
-
-    // An exact multiple of 50 must not ask for (150, 50): Steam answers a start past the end
-    // with HTTP 400, and those count towards request()'s breaker.
-    assert.deepStrictEqual(
-        calls.map((c) => pageOf(c).slice(0, 2)),
-        [
-            [0, 50],
-            [50, 50],
-            [100, 50],
-        ],
-    );
-    assert.strictEqual(result.items.length, 150);
-});
-
-test('an empty page stops paging even when cTotal says there is more', () => {
-    const { transport, calls } = pagedTransport([page(listings(50, 1), 80), page([], 80)]);
-
-    const { err, result } = runFetch((done) => fetchMyListings('active', done, transport));
-
-    assert.strictEqual(err, ERROR_SUCCESS);
-    assert.strictEqual(calls.length, 2);
-    assert.strictEqual(result.items.length, 50);
-});
-
-test('a malformed element is skipped and counted, and the rest still arrive', () => {
-    const bad = structuredClone(rawListing);
-
-    delete bad.listing.asset;
-
-    const { err, result } = runFetch((done) => {
-        const { transport } = pagedTransport([page([...listings(1), bad, ...listings(1, 2)], 3)]);
-
-        fetchMyListings('active', done, transport);
-    });
-
-    assert.strictEqual(err, ERROR_SUCCESS);
-    assert.strictEqual(result.items.length, 2);
     assert.strictEqual(result.skipped, 1);
     assert.strictEqual(result.total, 3);
 });
@@ -261,7 +203,7 @@ test('buy orders parse from the fields the Steam bundle reads', () => {
     assert.strictEqual(parseBuyOrder({ description: rawListing.description }), null);
 });
 
-test('buy orders page with the same rule and pass true for all data', () => {
+test('buy orders ask QueryMyBuyOrders with true for all data, and parse each order', () => {
     const order = {
         description: rawListing.description,
         order: {
@@ -272,21 +214,15 @@ test('buy orders page with the same rule and pass true for all data', () => {
             wallet_currency: '21',
         },
     };
-    const { transport, calls } = pagedTransport([
-        { eResult: 1, rgItems: Array(50).fill(order), cTotal: 51 },
-        { eResult: 1, rgItems: [order], cTotal: 51 },
-    ]);
+    const { transport, calls } = pagedTransport([{ eResult: 1, rgItems: [order], cTotal: 1 }]);
 
     const { err, result } = runFetch((done) => fetchMyBuyOrders(done, transport));
 
     assert.strictEqual(err, ERROR_SUCCESS);
+    assert.ok(calls[0].url.includes('/market/actions?q=QueryMyBuyOrders&'));
+    assert.deepStrictEqual(pageOf(calls[0]), [0, 50, true]);
     assert.deepStrictEqual(
-        calls.map((c) => pageOf(c)),
-        [
-            [0, 50, true],
-            [50, 50, true],
-        ],
+        result.items.map((o: any) => o.buyOrderId),
+        ['1'],
     );
-    assert.strictEqual(result.items.length, 51);
-    assert.strictEqual(result.total, 51);
 });
