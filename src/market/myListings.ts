@@ -170,13 +170,17 @@ export interface FetchResult<T> {
     total: number;
 }
 
-// Steam's page asks {start: 0, count: 50} and then {start: prev.start + prev.count, count: 25}.
-// It is the only paging that works: other counts (3, 10, 20, 24, 26, 30, 49, 51, 100) and
-// (50, 50) all answered HTTP 400. request()'s breaker trips after five such statuses in five
-// minutes and then stops every request the script makes, so a wrong count is not a harmless
-// failure. Do not make these configurable.
-const FIRST_PAGE_COUNT = 50;
-const NEXT_PAGE_COUNT = 25;
+// Steam's page asks for page n as {start: n * 50, count: 50}, and works out how many pages there
+// are from cTotal alone; the response has no bMore. Until December 2026 it asked (0, 50) and then
+// (prev.start + prev.count, 25) until bMore was false, and (50, 50) answered HTTP 400. Now (10, 10)
+// and (25, 25) answer 400 while (0, 100) works, and a start at or past cTotal answers 400 too.
+// request()'s breaker trips after five such statuses in five minutes and then stops every request
+// the script makes, so a wrong count is not a harmless failure: ask what Steam's page asks, and
+// never past cTotal. Do not make these configurable.
+//
+// The paging past the first page is read from Steam's bundle, not observed: the account this was
+// checked against had 37 listings, which fit on one.
+const PAGE_COUNT = 50;
 
 const RPC_HEADERS = { 'x-valve-request-type': 'queryAction' };
 
@@ -184,8 +188,6 @@ interface Paging<T> {
     method: string;
     // The method's arguments after start and count.
     extraArgs: unknown[];
-    itemsKey: string;
-    totalKey: string;
     parse: (raw: unknown) => T | null;
 }
 
@@ -197,8 +199,8 @@ function fetchAllPages<T>(
     const items: T[] = [];
     let skipped = 0;
 
-    const fetchPage = (start: number, count: number) => {
-        const args = [start, count, ...paging.extraArgs];
+    const fetchPage = (start: number) => {
+        const args = [start, PAGE_COUNT, ...paging.extraArgs];
         const url = `${REQUEST_MARKET_PREFIX}actions?q=${paging.method}&qp=${encodeURIComponent(
             JSON.stringify(args),
         )}`;
@@ -214,7 +216,7 @@ function fetchAllPages<T>(
                 }
 
                 const payload = response?.data;
-                const page = payload?.[paging.itemsKey];
+                const page = payload?.rgItems;
 
                 // A non-1 eResult is Steam declining, which must not read as an empty list:
                 // the caller would conclude the user has no listings.
@@ -233,22 +235,26 @@ function fetchAllPages<T>(
                     }
                 }
 
-                if (!payload.bMore || page.length === 0) {
+                const total = toNumber(payload.cTotal);
+                const next = start + PAGE_COUNT;
+
+                // A missing cTotal stops after this page rather than guessing at another.
+                if (total === null || next >= total || page.length === 0) {
                     callback(ERROR_SUCCESS, {
                         items,
                         skipped,
-                        total: toNumber(payload[paging.totalKey]) ?? items.length + skipped,
+                        total: total ?? items.length + skipped,
                     });
                     return;
                 }
 
-                fetchPage(start + count, NEXT_PAGE_COUNT);
+                fetchPage(next);
             },
             transport ? { transport } : undefined,
         );
     };
 
-    fetchPage(0, FIRST_PAGE_COUNT);
+    fetchPage(0);
 }
 
 // callback(errorCode, result), as every SteamMarket method reports: ERROR_FAILED when a
@@ -263,8 +269,6 @@ export function fetchMyListings(
             method: 'QueryMyListings',
             // bGetAllData:false returns the counts with an empty list.
             extraArgs: [{ bGetAllData: true, category }],
-            itemsKey: 'rgListings',
-            totalKey: 'cTotalListings',
             parse: (raw) => parseSellListing(raw, category),
         },
         callback,
@@ -280,8 +284,6 @@ export function fetchMyBuyOrders(
         {
             method: 'QueryMyBuyOrders',
             extraArgs: [true],
-            itemsKey: 'rgBuyOrders',
-            totalKey: 'cTotalBuyOrders',
             parse: parseBuyOrder,
         },
         callback,

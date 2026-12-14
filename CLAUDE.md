@@ -172,8 +172,7 @@ and market UI end to end, so changes there need the checks above and a careful r
 
 ## Conventions
 
-- Small atomic commits, one idea each. End the message with:
-  `Claude-Session: <session URL>`
+- Small atomic commits, one idea each. No Claude or session attribution in the message.
 - Comments here explain _why_, often at length, and are load-bearing — when moving code, move
   the paragraph above it too.
 - `.docs/` is untracked reference material from the architecture refactor. `MIGRATION.md` there

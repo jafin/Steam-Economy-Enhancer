@@ -10,7 +10,7 @@ import {
 import { request } from '../src/net/request.ts';
 
 import fixture from './fixtures/query-my-listings.json';
-const rawListing: any = (fixture as any).data.rgListings[0];
+const rawListing: any = (fixture as any).data.rgItems[0];
 
 beforeEach(() => {
     request.pending = false;
@@ -58,8 +58,8 @@ function listings(count: number, firstId = 1) {
     });
 }
 
-function page(rgListings: any[], bMore: boolean, cTotalListings: number, eResult = 1) {
-    return { eResult, bMore, rgListings, cTotalListings };
+function page(rgItems: any[], cTotal: number, eResult = 1) {
+    return { eResult, rgItems, cTotal };
 }
 
 function runFetch(call: (done: (err: any, result: any) => void) => void) {
@@ -134,7 +134,7 @@ test('malformed listings parse to null rather than throwing', () => {
 });
 
 test('a first fetch asks for (0, 50) with the RPC header and the same-origin market URL', () => {
-    const { transport, calls } = pagedTransport([page(listings(1), false, 1)]);
+    const { transport, calls } = pagedTransport([page(listings(1), 1)]);
 
     runFetch((done) => fetchMyListings('active', done, transport));
 
@@ -147,10 +147,10 @@ test('a first fetch asks for (0, 50) with the RPC header and the same-origin mar
     assert.deepStrictEqual(pageOf(calls[0]), [0, 50, { bGetAllData: true, category: 'active' }]);
 });
 
-test('a 52-listing total across two pages pages (0, 50) then (50, 25) and keeps order', () => {
+test('a 52-listing total across two pages pages (0, 50) then (50, 50) and keeps order', () => {
     const { transport, calls } = pagedTransport([
-        page(listings(50, 1), true, 52),
-        page(listings(2, 51), false, 52),
+        page(listings(50, 1), 52),
+        page(listings(2, 51), 52),
     ]);
 
     const { err, result } = runFetch((done) => fetchMyListings('onhold', done, transport));
@@ -160,7 +160,7 @@ test('a 52-listing total across two pages pages (0, 50) then (50, 25) and keeps 
         calls.map((c) => pageOf(c).slice(0, 2)),
         [
             [0, 50],
-            [50, 25],
+            [50, 50],
         ],
     );
     assert.strictEqual(result.total, 52);
@@ -171,32 +171,30 @@ test('a 52-listing total across two pages pages (0, 50) then (50, 25) and keeps 
     assert.strictEqual(result.items[0].category, 'onhold');
 });
 
-test('paging advances by the previous start plus count while bMore is true', () => {
+test('paging advances 50 at a time until cTotal is covered, and never asks past it', () => {
     const { transport, calls } = pagedTransport([
-        page(listings(50, 1), true, 125),
-        page(listings(25, 51), true, 125),
-        page(listings(25, 76), true, 125),
-        page(listings(25, 101), false, 125),
+        page(listings(50, 1), 150),
+        page(listings(50, 51), 150),
+        page(listings(50, 101), 150),
     ]);
 
-    runFetch((done) => fetchMyListings('active', done, transport));
+    const { result } = runFetch((done) => fetchMyListings('active', done, transport));
 
+    // An exact multiple of 50 must not ask for (150, 50): Steam answers a start past the end
+    // with HTTP 400, and those count towards request()'s breaker.
     assert.deepStrictEqual(
         calls.map((c) => pageOf(c).slice(0, 2)),
         [
             [0, 50],
-            [50, 25],
-            [75, 25],
-            [100, 25],
+            [50, 50],
+            [100, 50],
         ],
     );
+    assert.strictEqual(result.items.length, 150);
 });
 
-test('an empty page stops paging even when bMore is still true', () => {
-    const { transport, calls } = pagedTransport([
-        page(listings(50, 1), true, 80),
-        page([], true, 80),
-    ]);
+test('an empty page stops paging even when cTotal says there is more', () => {
+    const { transport, calls } = pagedTransport([page(listings(50, 1), 80), page([], 80)]);
 
     const { err, result } = runFetch((done) => fetchMyListings('active', done, transport));
 
@@ -211,9 +209,7 @@ test('a malformed element is skipped and counted, and the rest still arrive', ()
     delete bad.listing.asset;
 
     const { err, result } = runFetch((done) => {
-        const { transport } = pagedTransport([
-            page([...listings(1), bad, ...listings(1, 2)], false, 3),
-        ]);
+        const { transport } = pagedTransport([page([...listings(1), bad, ...listings(1, 2)], 3)]);
 
         fetchMyListings('active', done, transport);
     });
@@ -225,7 +221,7 @@ test('a malformed element is skipped and counted, and the rest still arrive', ()
 });
 
 test('an eResult other than 1 is a data failure, not an empty list', () => {
-    const { transport } = pagedTransport([page([], false, 0, 8)]);
+    const { transport } = pagedTransport([page([], 0, 8)]);
 
     const { err, result } = runFetch((done) => fetchMyListings('active', done, transport));
 
@@ -277,8 +273,8 @@ test('buy orders page with the same rule and pass true for all data', () => {
         },
     };
     const { transport, calls } = pagedTransport([
-        { eResult: 1, bMore: true, rgBuyOrders: [order], cTotalBuyOrders: 2 },
-        { eResult: 1, bMore: false, rgBuyOrders: [order], cTotalBuyOrders: 2 },
+        { eResult: 1, rgItems: Array(50).fill(order), cTotal: 51 },
+        { eResult: 1, rgItems: [order], cTotal: 51 },
     ]);
 
     const { err, result } = runFetch((done) => fetchMyBuyOrders(done, transport));
@@ -288,9 +284,9 @@ test('buy orders page with the same rule and pass true for all data', () => {
         calls.map((c) => pageOf(c)),
         [
             [0, 50, true],
-            [50, 25, true],
+            [50, 50, true],
         ],
     );
-    assert.strictEqual(result.items.length, 2);
-    assert.strictEqual(result.total, 2);
+    assert.strictEqual(result.items.length, 51);
+    assert.strictEqual(result.total, 51);
 });

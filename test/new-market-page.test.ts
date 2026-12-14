@@ -87,12 +87,16 @@ test('bootstrap on the redesigned page fetches the wallet, then shows the listin
     );
 
     const settings: any = ajaxCalls[0];
-    assert.strictEqual(settings.url, 'https://steamcommunity.com/market/userbillinginfo');
+    assert.strictEqual(
+        settings.url,
+        'https://steamcommunity.com/market/actions?q=QueryUserBillingInfo&qp=%5B%5D',
+    );
     assert.strictEqual(settings.type, 'GET');
     assert.strictEqual(settings.dataType, 'json');
+    assert.deepStrictEqual(settings.headers, { 'x-valve-request-type': 'queryAction' });
 
     const wallet = { wallet_currency: 21, wallet_country: 'AU', wallet_fee_percent: 0.05 };
-    settings.success({ success: 1, wallet_info: wallet });
+    settings.success({ data: { success: true, wallet_info: wallet } });
     // request() sends one at a time and takes the next only once this one completes.
     settings.complete({ status: 200, responseText: '' }, 'success');
 
@@ -134,6 +138,6 @@ test('a failed wallet fetch reports the error and does not throw', async () => {
     ajaxCalls.length = 0;
     let missing: Error | null | undefined;
     loadWalletFromBillingInfo((error) => (missing = error));
-    (ajaxCalls[0] as any).success({ success: 1 });
+    (ajaxCalls[0] as any).success({ data: { success: true } });
     await vi.waitFor(() => assert.ok(missing instanceof Error));
 });
