@@ -9,7 +9,7 @@ import { clearPriceCache, storageSessionInstance } from '../src/storage/session.
 // it. The settings dialog offers a button for this; the button is wiring, and this is the
 // part with behaviour worth pinning.
 //
-// localforage runs for real here, the same as everywhere else in this suite.
+// localspace runs for real here, the same as everywhere else in this suite.
 
 const KEY = 'orderbook_730+Some Item';
 
@@ -28,7 +28,7 @@ test('clearPriceCache empties the cache for this session', async () => {
 
 test('clearPriceCache reports a refusal rather than throwing', async () => {
     // A browser can refuse site data outright -- private mode, disabled storage, quota --
-    // and localforage rejects when it does. This is called straight from a click handler in
+    // and localspace rejects when it does. This is called straight from a click handler in
     // the settings dialog, where there is nothing above it to catch a rejection, so it has to
     // fail the same soft way the wrappers in storage/index.ts do.
     const realClear = storageSessionInstance().clear;
@@ -42,7 +42,7 @@ test('clearPriceCache reports a refusal rather than throwing', async () => {
 // Importing storage/session.ts is inert.
 //
 // The module used to do all of its work at module evaluation: read window.location.href,
-// create two localforage instances, write SETTING_LAST_CACHE and clear a database. That was
+// create two storage instances, write SETTING_LAST_CACHE and clear a database. That was
 // the one remaining contradiction of main.ts's "importing this module is inert" contract
 // (see the header there), and the reason test/setup.ts has to install Steam's globals before
 // any test file's imports run.

@@ -59,7 +59,7 @@ async function newSessionDatabaseName(): Promise<string> {
     vi.resetModules();
     const { storageSessionInstance } = await import('../src/storage/session.ts');
 
-    // LocalForageOptions.name is optional; this instance is always created with one.
+    // The config name is optional; this instance is always created with one.
     return String(storageSessionInstance().config().name);
 }
 
