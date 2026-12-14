@@ -1,0 +1,116 @@
+name: Release
+
+permissions:
+    contents: write
+
+# A release on demand, for when the version derived from the commit messages is not the one
+# to ship, or when nothing since the last tag would have cut a release on its own. Run it from
+# the Actions tab: it asks for the tag, checks it, builds that exact commit stamped with that
+# version, tags it and publishes the release.
+#
+# The tag is created by the release itself rather than pushed first, so the tag and the asset
+# cannot disagree about what shipped. A tag created with GITHUB_TOKEN does not trigger other
+# workflows, so build.yml's tag path does not release the same version a second time.
+on:
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: 'Tag to release, e.g. v7.9.2'
+                required: true
+                type: string
+
+# The same group build.yml uses for this ref. A push to main and a manual release would both
+# read the existing tags; queued behind one another, the second sees the first's tag. Never
+# cancelled: stopping a release part way through is worse than waiting.
+concurrency:
+    group: build-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    release:
+        name: Release
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            # Checked before anything is built, so a typo costs seconds, not a release.
+            #
+            # - main only: releases are cut from main, and `releases/latest` is what every
+            #   installed copy updates from.
+            # - vMAJOR.MINOR.PATCH only: no pre-release suffix, because a pre-release is never
+            #   offered as an update and releases/latest skips it.
+            # - not already a tag.
+            # - above the highest existing tag: userscript engines compare @version and only
+            #   offer a higher one, so a lower release would reach nobody already installed.
+            - name: Check the tag
+              id: tag
+              env:
+                  TAG: ${{ inputs.tag }}
+              run: |
+                  if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+                      echo "::error::Run this from main, not $GITHUB_REF_NAME."
+                      exit 1
+                  fi
+
+                  if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+                      echo "::error::'$TAG' is not of the form vMAJOR.MINOR.PATCH, e.g. v7.9.2."
+                      exit 1
+                  fi
+
+                  if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+                      echo "::error::$TAG already exists."
+                      exit 1
+                  fi
+
+                  latest=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+                  if [ -n "$latest" ]; then
+                      highest=$(printf '%s\n%s\n' "$latest" "$TAG" | sort -V | tail -n 1)
+                      if [ "$highest" != "$TAG" ]; then
+                          echo "::error::$TAG is not above the latest release, $latest."
+                          exit 1
+                      fi
+                  fi
+
+                  echo "Releasing $TAG at $GITHUB_SHA (previous: ${latest:-none})."
+                  echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+            - uses: pnpm/action-setup@v6
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 22
+                  cache: pnpm
+
+            - run: pnpm install --frozen-lockfile
+
+            - run: pnpm typecheck
+
+            - run: pnpm lint
+
+            - run: pnpm format:check
+
+            - run: pnpm test
+
+            # Stamped with the requested version, not the derived one: this is the escape
+            # hatch from the derivation, exactly as pushing a v* tag is in build.yml. @version
+            # takes the number without the tag's leading v.
+            - run: pnpm build
+              env:
+                  APP_VERSION: ${{ steps.tag.outputs.version }}
+
+            - run: pnpm lint:dist
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: userscript
+                  path: dist/code.user.js
+
+            - name: Release
+              uses: softprops/action-gh-release@v3
+              with:
+                  tag_name: ${{ inputs.tag }}
+                  target_commitish: ${{ github.sha }}
+                  files: dist/code.user.js
+                  generate_release_notes: true
