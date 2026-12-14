@@ -36,6 +36,7 @@ import { logConsole } from '../ui/logger.ts';
 import { storageSessionInstance } from '../storage/session.ts';
 import { currency } from './currency.ts';
 import { getInventoryUrl, isLoggedIn, steamPage } from './instance.ts';
+import { queryMarketRpc } from './rpc.ts';
 
 export function SteamMarket(this: any, appContext, inventoryUrl, walletInfo) {
     this.appContext = appContext;
@@ -449,54 +450,47 @@ SteamMarket.prototype.getOrderBook = function (item, cache, callback) {
 };
 
 // Get the current order book for this item in the market.
+//
+// Through the market RPC, like Steam's own item page. Until December 2026 this request went
+// without the x-valve-request-type header; Steam's page sends it, so this does too. Declined
+// is whatever buildOrderBook rejects (no success, or no data).
 SteamMarket.prototype.getCurrentOrderBook = function (item, market_name, callback) {
-    const url = `${window.location.origin}/market/orderbook`;
+    queryMarketRpc(
+        'orderbook',
+        'Load',
+        [item.appid, market_name],
+        buildOrderBook,
+        (errorCode, orderbook) => {
+            if (errorCode !== ERROR_SUCCESS || orderbook === null) {
+                callback(errorCode, null, false);
+                return;
+            }
 
-    const options = {
-        method: 'GET',
-        data: {
-            q: 'Load',
-            qp: JSON.stringify([item.appid, market_name]),
+            // Store the order book in the session storage -- but only if it has a sell side.
+            //
+            // The cache lasts the whole browsing session, so whatever is written here is what
+            // every later page load in this tab prices against. An order book with no sell side
+            // is a real answer, and the caller below still has to price the row with it, but it
+            // is a transient one: it is what Steam sends while an item has no sell listings,
+            // including the gap between a listing being created and the histogram catching up
+            // with it. Caching it pins the session to a state that has already passed. Asking
+            // again next time costs one request; getting it wrong costs the user the difference
+            // between their maximum and whatever the buy order happens to be. The sibling guard
+            // is in calculateListingPriceBeforeFees.
+            if (orderbook.lowest_sell_order) {
+                // Caught rather than left floating, for the same reason as the price history
+                // above, and likewise not awaited: failing to cache is not failing to price.
+                const storage_hash = `orderbook_${item.appid}+${market_name}`;
+                storageSessionInstance()
+                    .setItem(storage_hash, orderbook)
+                    .catch((e) =>
+                        logConsole(`Failed to cache the order book for ${market_name}, ${e}.`),
+                    );
+            }
+
+            callback(ERROR_SUCCESS, orderbook, false);
         },
-        responseType: 'json',
-    };
-
-    request(url, options, (error, data) => {
-        if (error) {
-            callback(ERROR_FAILED, null, false);
-            return;
-        }
-
-        const orderbook = buildOrderBook(data?.data);
-        if (orderbook == null) {
-            callback(ERROR_DATA, null, false);
-            return;
-        }
-
-        // Store the order book in the session storage -- but only if it has a sell side.
-        //
-        // The cache lasts the whole browsing session, so whatever is written here is what
-        // every later page load in this tab prices against. An order book with no sell side
-        // is a real answer, and the caller below still has to price the row with it, but it
-        // is a transient one: it is what Steam sends while an item has no sell listings,
-        // including the gap between a listing being created and the histogram catching up
-        // with it. Caching it pins the session to a state that has already passed. Asking
-        // again next time costs one request; getting it wrong costs the user the difference
-        // between their maximum and whatever the buy order happens to be. The sibling guard
-        // is in calculateListingPriceBeforeFees.
-        if (orderbook.lowest_sell_order) {
-            // Caught rather than left floating, for the same reason as the price history
-            // above, and likewise not awaited: failing to cache is not failing to price.
-            const storage_hash = `orderbook_${item.appid}+${market_name}`;
-            storageSessionInstance()
-                .setItem(storage_hash, orderbook)
-                .catch((e) =>
-                    logConsole(`Failed to cache the order book for ${market_name}, ${e}.`),
-                );
-        }
-
-        callback(ERROR_SUCCESS, orderbook, false);
-    });
+    );
 };
 
 // Calculate the price before fees (seller price) from the buyer price.

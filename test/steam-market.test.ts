@@ -330,6 +330,24 @@ test('getCurrentOrderBook reports a transport failure as (ERROR_FAILED, null, fa
     assert.deepStrictEqual(cb.calls, [[ERROR_FAILED, null, false]]);
 });
 
+test('getCurrentOrderBook asks the market RPC for Load, with the header Steam itself sends', () => {
+    const calls: any[] = [];
+    ($ as any).ajax = (settings: any) => {
+        calls.push(settings);
+        respondWith(settings, { data: {} });
+    };
+
+    market.getCurrentOrderBook(anItem, 'Some Item', recorder());
+    vi.advanceTimersByTime(0);
+
+    assert.strictEqual(
+        calls[0].url,
+        'https://steamcommunity.com/market/orderbook?q=Load&qp=' +
+            encodeURIComponent('[730,"Some Item"]'),
+    );
+    assert.deepStrictEqual(calls[0].headers, { 'x-valve-request-type': 'queryAction' });
+});
+
 // --- the order book cache -------------------------------------------------------------
 //
 // Order books are cached for the browsing session (src/storage/session.ts), so whatever is

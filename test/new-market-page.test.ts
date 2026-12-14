@@ -1,6 +1,7 @@
 import { test, vi } from 'vitest';
 import assert from 'node:assert';
 import { createSteamPage } from '../src/steam/page.ts';
+import { marketRpcUrl } from '../src/steam/rpc.ts';
 import { ajaxCalls } from './fakes/ajax.ts';
 
 // Steam's redesigned market page is a React app with none of the legacy globals. These tests
@@ -87,10 +88,7 @@ test('bootstrap on the redesigned page fetches the wallet, then shows the listin
     );
 
     const settings: any = ajaxCalls[0];
-    assert.strictEqual(
-        settings.url,
-        'https://steamcommunity.com/market/actions?q=QueryUserBillingInfo&qp=%5B%5D',
-    );
+    assert.strictEqual(settings.url, marketRpcUrl('actions', 'QueryUserBillingInfo', []));
     assert.strictEqual(settings.type, 'GET');
     assert.strictEqual(settings.dataType, 'json');
     assert.deepStrictEqual(settings.headers, { 'x-valve-request-type': 'queryAction' });
@@ -121,23 +119,33 @@ test('bootstrap on the redesigned page fetches the wallet, then shows the listin
     // as the default five seconds: 4.6 to 5.2 s measured, against 1.4 s on its own.
 }, 20000);
 
-test('a failed wallet fetch reports the error and does not throw', async () => {
+test('a failed wallet fetch passes the request error on, and a missing wallet_info is an error too', async () => {
     const { loadWalletFromBillingInfo } = await import('../src/steam/wallet.ts');
     const { request } = await import('../src/net/request.ts');
     request.pending = false;
     request.queue.length = 0;
-    ajaxCalls.length = 0;
 
-    let result: Error | null | undefined;
-    loadWalletFromBillingInfo((error) => (result = error));
+    const answer =
+        (respond: (settings: any) => void) =>
+        (settings: any): void => {
+            respond(settings);
+            settings.complete({ status: 200, responseText: '' }, 'success');
+        };
 
-    (ajaxCalls[0] as any).error({ status: 500, responseText: '' }, 'error', '');
-    await vi.waitFor(() => assert.ok(result instanceof Error));
+    let failed: Error | null | undefined;
+    loadWalletFromBillingInfo(
+        (error) => (failed = error),
+        answer((s) => s.error({ status: 500, responseText: '' }, 'error', '')),
+    );
+    await vi.waitFor(() => assert.match(String(failed?.message), /500/));
 
     request.pending = false;
-    ajaxCalls.length = 0;
     let missing: Error | null | undefined;
-    loadWalletFromBillingInfo((error) => (missing = error));
-    (ajaxCalls[0] as any).success({ data: { success: true } });
-    await vi.waitFor(() => assert.ok(missing instanceof Error));
+    loadWalletFromBillingInfo(
+        (error) => (missing = error),
+        answer((s) => s.success({ data: { success: true } })),
+    );
+    await vi.waitFor(() =>
+        assert.strictEqual(missing?.message, 'QueryUserBillingInfo returned no wallet_info'),
+    );
 });
