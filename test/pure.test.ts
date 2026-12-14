@@ -76,6 +76,29 @@ test('buildOrderBook rejects an unsuccessful response', () => {
     assert.strictEqual(buildOrderBook({ success: false }), null);
 });
 
+test('buildOrderBook leaves out the counts Steam omits rather than writing undefined', () => {
+    // The order book is written to the session cache, and localspace refuses to store
+    // undefined anywhere in a value: the write rejects and the item is never cached.
+    const book: any = buildOrderBook({
+        success: true,
+        data: { amtMinSellOrder: '20', rgCompactBuyOrders: [], rgCompactSellOrders: [] },
+    });
+
+    assert.ok(
+        Object.values(book).every((value) => value !== undefined),
+        `undefined in ${Object.keys(book).filter((key) => book[key] === undefined)}`,
+    );
+
+    const counted: any = buildOrderBook({
+        success: true,
+        data: { cBuyOrders: 4, cSellOrders: 9, eCurrency: 21 },
+    });
+
+    assert.strictEqual(counted.cBuyOrders, 4);
+    assert.strictEqual(counted.cSellOrders, 9);
+    assert.strictEqual(counted.eCurrency, 21);
+});
+
 test('buildOrderBook pairs the compact orders into price and quantity', () => {
     const book: any = buildOrderBook({
         success: true,
