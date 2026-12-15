@@ -241,3 +241,30 @@ test('a failed page is ERROR_FAILED, and what earlier pages brought is not repor
     assert.strictEqual(errorCode, ERROR_FAILED);
     assert.strictEqual(result, null);
 });
+
+test('each page is reported as it arrives, before the next is asked for', () => {
+    const { transport, calls } = scriptedTransport([
+        page([1, null, 3], 52),
+        page(numbers(2, 51), 52),
+    ]);
+    const seen: { items: unknown[]; skipped: number; requestsSoFar: number }[] = [];
+
+    const [errorCode, result] = run((done) =>
+        queryMarketRpcPages(
+            {
+                ...pagesOf(),
+                onPage: (items, skipped) =>
+                    seen.push({ items, skipped, requestsSoFar: calls.length }),
+            },
+            done,
+            transport,
+        ),
+    );
+
+    assert.strictEqual(errorCode, ERROR_SUCCESS);
+    assert.deepStrictEqual(seen, [
+        { items: [1, 3], skipped: 1, requestsSoFar: 1 },
+        { items: [51, 52], skipped: 0, requestsSoFar: 2 },
+    ]);
+    assert.deepStrictEqual(result, { items: [1, 3, 51, 52], skipped: 1, total: 52 });
+});

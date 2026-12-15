@@ -171,7 +171,13 @@ const declinedUnlessOk = (payload: Record<string, unknown>) => payload.eResult !
 export function fetchMyListings(
     category: ListingCategory,
     callback: (errorCode: number | null, result: FetchResult<SellListing> | null) => void,
-    transport?: RequestTransport,
+    {
+        transport,
+        onPage,
+    }: {
+        transport?: RequestTransport;
+        onPage?: (listings: SellListing[], skipped: number) => void;
+    } = {},
 ) {
     queryMarketRpcPages(
         {
@@ -180,6 +186,7 @@ export function fetchMyListings(
             extraArgs: [{ bGetAllData: true, category }],
             declined: declinedUnlessOk,
             parse: (raw) => parseSellListing(raw, category),
+            onPage,
         },
         callback,
         transport,

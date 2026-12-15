@@ -100,6 +100,9 @@ export interface MarketRpcPaging<T> {
     declined: (payload: Record<string, unknown>) => boolean;
     // One element of rgItems, or null to skip it.
     parse: (raw: unknown) => T | null;
+    // Told about each page as it arrives, before the next is asked for, so a caller can show
+    // the first fifty without waiting for the rest.
+    onPage?: (items: T[], skipped: number) => void;
 }
 
 // Every page of a paged /market/actions method, as one result. Pages arrive as rgItems with
@@ -128,16 +131,22 @@ export function queryMarketRpcPages<T>(
                 }
 
                 const page = payload.rgItems as unknown[];
+                const pageItems: T[] = [];
+                let pageSkipped = 0;
 
                 for (const raw of page) {
                     const parsed = paging.parse(raw);
 
                     if (parsed === null) {
-                        skipped++;
+                        pageSkipped++;
                     } else {
-                        items.push(parsed);
+                        pageItems.push(parsed);
                     }
                 }
+
+                items.push(...pageItems);
+                skipped += pageSkipped;
+                paging.onPage?.(pageItems, pageSkipped);
 
                 const total = toNumber(payload.cTotal);
                 const next = start + PAGE_COUNT;

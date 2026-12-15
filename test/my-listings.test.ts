@@ -144,7 +144,7 @@ test('listings ask QueryMyListings for all data in one category, and parse each 
         page([...listings(1), bad, ...listings(1, 2)], 3),
     ]);
 
-    const { err, result } = runFetch((done) => fetchMyListings('onhold', done, transport));
+    const { err, result } = runFetch((done) => fetchMyListings('onhold', done, { transport }));
 
     assert.strictEqual(err, ERROR_SUCCESS);
     assert.ok(
@@ -165,7 +165,7 @@ test('listings ask QueryMyListings for all data in one category, and parse each 
 test('an eResult other than 1 is a data failure, not an empty list', () => {
     const { transport } = pagedTransport([page([], 0, 8)]);
 
-    const { err, result } = runFetch((done) => fetchMyListings('active', done, transport));
+    const { err, result } = runFetch((done) => fetchMyListings('active', done, { transport }));
 
     assert.strictEqual(err, ERROR_DATA);
     assert.strictEqual(result, null);
@@ -174,7 +174,7 @@ test('an eResult other than 1 is a data failure, not an empty list', () => {
 test('a failed request is reported as a request failure', () => {
     const { transport } = pagedTransport([{ status: 400 }]);
 
-    const { err, result } = runFetch((done) => fetchMyListings('active', done, transport));
+    const { err, result } = runFetch((done) => fetchMyListings('active', done, { transport }));
 
     assert.strictEqual(err, ERROR_FAILED);
     assert.strictEqual(result, null);
