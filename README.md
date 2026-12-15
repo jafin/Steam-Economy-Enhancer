@@ -99,4 +99,4 @@ _Trade offers_
 
 ### License
 
-[MIT](LICENSE) — © 2016 Nuklon, © 2025 Jason Finch.
+[MIT](LICENSE) — © 2016 Nuklon, © 2025 jafin
