@@ -32,7 +32,7 @@ import { request } from '../net/request.ts';
 import { readCookie } from '../util/cookie.ts';
 import { priceBeforeFees, priceIncludingFees } from '../pricing/fees.ts';
 import { logConsole } from '../ui/logger.ts';
-import { storageSessionInstance } from '../storage/session.ts';
+import { readSessionCache, storageSessionInstance } from '../storage/session.ts';
 import { currency } from './currency.ts';
 import { getInventoryUrl, isLoggedIn, steamPage } from './instance.ts';
 import { queryMarketRpc } from './rpc.ts';
@@ -208,18 +208,11 @@ SteamMarket.prototype.getPriceHistory = function (item, cache, callback) {
         if (cache) {
             const storage_hash = `pricehistory_${appid}+${market_name}`;
 
-            storageSessionInstance()
-                .getItem(storage_hash)
-                .then((value) => {
-                    if (value != null) {
-                        callback(ERROR_SUCCESS, value, true);
-                    } else {
-                        market.getCurrentPriceHistory(appid, market_name, callback);
-                    }
-                })
-                .catch(() => {
-                    market.getCurrentPriceHistory(appid, market_name, callback);
-                });
+            void readSessionCache(
+                storage_hash,
+                (value) => callback(ERROR_SUCCESS, value, true),
+                () => market.getCurrentPriceHistory(appid, market_name, callback),
+            );
         } else {
             market.getCurrentPriceHistory(appid, market_name, callback);
         }
@@ -423,18 +416,11 @@ SteamMarket.prototype.getOrderBook = function (item, cache, callback) {
 
         if (cache) {
             const storage_hash = `orderbook_${appid}+${market_name}`;
-            storageSessionInstance()
-                .getItem(storage_hash)
-                .then((value) => {
-                    if (value != null) {
-                        callback(ERROR_SUCCESS, value, true);
-                    } else {
-                        market.getCurrentOrderBook(item, market_name, callback);
-                    }
-                })
-                .catch(() => {
-                    market.getCurrentOrderBook(item, market_name, callback);
-                });
+            void readSessionCache(
+                storage_hash,
+                (value) => callback(ERROR_SUCCESS, value, true),
+                () => market.getCurrentOrderBook(item, market_name, callback),
+            );
         } else {
             market.getCurrentOrderBook(item, market_name, callback);
         }

@@ -103,3 +103,23 @@ export function clearPriceCache(): Promise<boolean> {
             return false;
         });
 }
+
+// Answers from this session's cache, or calls `miss` when the key is absent or the cache
+// cannot be read. The two answers are kept apart rather than chained as `.then().catch()`: a
+// trailing `.catch` also caught a throw from inside `hit` -- from whatever the caller did with
+// a cached price -- and turned it into a request to Steam and a second answer to a caller
+// that had already been answered. Such a throw is now reported, with its stack, and nothing
+// else happens.
+export function readSessionCache(
+    key: string,
+    hit: (value: any) => void,
+    miss: () => void,
+): Promise<void> {
+    return storageSessionInstance()
+        .getItem(key)
+        .then(
+            (value) => (value != null ? hit(value) : miss()),
+            () => miss(),
+        )
+        .catch((e) => console.error(e));
+}
