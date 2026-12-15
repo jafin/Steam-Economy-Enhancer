@@ -131,13 +131,18 @@ function setPath(path: string) {
 
 // Steam's page as far as the mounter can tell: a tab bar whose links have relative hrefs,
 // and a content area React swaps on a route change.
-function renderMarketPage() {
+// The tab links as Steam serves them since December 2026: absolute URLs. They were relative
+// (`buyorders`) before that, which `relativeTabLinks` renders instead.
+function renderMarketPage({ relativeTabLinks = false } = {}) {
+    const href = (path: string) =>
+        relativeTabLinks ? path : `https://steamcommunity.com/market/${path}`;
+
     document.body.innerHTML = `
         <div id="app">
             <div id="tabs">
-                <a href="activelistings">Sell listings</a>
-                <a href="buyorders">Buy orders</a>
-                <a href="history">History</a>
+                <a href="${href('activelistings')}">Sell listings</a>
+                <a href="${href('buyorders')}">Buy orders</a>
+                <a href="${href('history')}">History</a>
             </div>
             <div id="content"></div>
         </div>`;
@@ -952,4 +957,21 @@ test('the first page Steam rendered the page with is drawn without asking for it
     } finally {
         delete steamWindow.SSR;
     }
+});
+
+test('the mounter finds the tab bar from relative tab links too, and passes over a language link', async () => {
+    renderMarketPage({ relativeTabLinks: true });
+    document
+        .getElementById('app')!
+        .insertAdjacentHTML(
+            'afterbegin',
+            '<div id="languages"><a href="https://steamcommunity.com/market/buyorders?l=german">Deutsch</a></div>',
+        );
+    setPath('/market/activelistings');
+
+    const panel = createListingsPanel();
+    stopMounting = keepPanelMounted(panel.root);
+
+    await vi.waitFor(() => assert.ok(panel.root.isConnected));
+    assert.strictEqual(panel.root.previousElementSibling?.id, 'tabs');
 });

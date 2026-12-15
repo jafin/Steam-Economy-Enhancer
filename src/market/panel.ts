@@ -294,10 +294,22 @@ export function isActiveListingsRoute(pathname: string = window.location.pathnam
     return pathname.replace(/\/+$/, '') === ACTIVE_LISTINGS_PATH;
 }
 
-// Steam's tab links carry relative hrefs (activelistings, buyorders, history). That is the
-// one stable handle on the tab bar, since every class name on the page is a build hash.
+// The buy orders tab link is the one stable handle on the tab bar, since every class name on
+// the page is a build hash. Matched by the path it resolves to, not by its href text: Steam
+// served `buyorders` until December 2026 and `https://steamcommunity.com/market/buyorders`
+// since, and an exact href match found nothing, so the panel never appeared. A link with a
+// query string is not the tab: the page's language menu links to the current path with `?l=`.
+const BUY_ORDERS_PATH = '/market/buyorders';
+
 function findMarketTabBar(): Element | null {
-    return document.querySelector('a[href="buyorders"]')?.parentElement ?? null;
+    const buyOrdersTab = Array.from(document.querySelectorAll('a[href]')).find(
+        (link) =>
+            link instanceof HTMLAnchorElement &&
+            link.search === '' &&
+            link.pathname.replace(/\/+$/, '') === BUY_ORDERS_PATH,
+    );
+
+    return buyOrdersTab?.parentElement ?? null;
 }
 
 const MOUNT_DEBOUNCE_MS = 50;
