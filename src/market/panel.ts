@@ -21,9 +21,9 @@ import { addMarketListings, marketListingsQueue, type ListingPricingTask } from 
 import { fetchMyListings, type SellListing } from './myListings.ts';
 import { addWork, setProgressBar, setProgressSpinner, workDone } from './progress.ts';
 import { refreshMarketOverpricedButtons } from './relist.ts';
-import { setListingRemovedListener } from './rows.ts';
+import { getListFromContainer, setListingRemovedListener } from './rows.ts';
 import { SPINNER_BARS } from './rowSpinner.ts';
-import { sortMarketListings } from './sort.ts';
+import { resortMarketListings, sortMarketListings } from './sort.ts';
 import { bindListingControls, updateMarketSelectAllButton } from './ui.ts';
 import $ from 'jquery';
 import * as luxon from 'luxon';
@@ -41,6 +41,8 @@ export interface ListingsPanel {
     // Listings Steam sent that could not be read. Kept because the status line that reports
     // them is rewritten whenever a listing leaves the panel.
     skipped: number;
+    // While later pages of listings are still on their way.
+    loading: boolean;
 }
 
 const ITEM_IMAGE_URL = 'https://community.fastly.steamstatic.com/economy/image/';
@@ -93,7 +95,7 @@ export function createListingsPanel(): ListingsPanel {
         <div class="market_listing_see"></div>`;
 
     const store: ListingStore = new Map();
-    const panel: ListingsPanel = { root, store, skipped: 0 };
+    const panel: ListingsPanel = { root, store, skipped: 0, loading: false };
 
     setListingRecordSource((listingId) => store.get(listingId));
     setListingRemovedListener((listingId) => {
@@ -182,12 +184,13 @@ function showTotals(panel: ListingsPanel): void {
     setStatus(
         panel,
         `${panel.store.size} [${units}], Listed ${formatPrice(buyerTotal)} · You get ${formatPrice(sellerTotal)}` +
-            (panel.skipped > 0 ? `. ${panel.skipped} could not be read and are not shown.` : ''),
+            (panel.skipped > 0 ? `. ${panel.skipped} could not be read and are not shown.` : '') +
+            (panel.loading ? '. Loading more…' : ''),
     );
 }
 
-// Draws the listings and queues the priceable ones for a verdict. Called once per panel:
-// list.js indexes the rows that exist when it is constructed.
+// Draws a page of listings and queues the priceable ones for a verdict. Called once per page,
+// so the first rows are priced while later pages are still being fetched.
 export function showListings(panel: ListingsPanel, listings: SellListing[], skipped = 0): void {
     const container = $('.market_listing_see', panel.root);
     const shown: SellListing[] = [];
@@ -204,7 +207,7 @@ export function showListings(panel: ListingsPanel, listings: SellListing[], skip
         shown.push(listing);
     }
 
-    panel.skipped = skipped;
+    panel.skipped += skipped;
     showTotals(panel);
 
     // list.js takes its row template from the first row, so an empty list is not indexed.
@@ -212,9 +215,15 @@ export function showListings(panel: ListingsPanel, listings: SellListing[], skip
         return;
     }
 
-    addMarketListings(container);
-    container.checkboxes('range', true);
-    sortMarketListings($(panel.root), false, false, true);
+    const list = getListFromContainer($(panel.root));
+
+    if (list == null) {
+        addMarketListings(container);
+        container.checkboxes('range', true);
+        sortMarketListings($(panel.root), false, false, true);
+    } else {
+        addRowsToList(panel, list);
+    }
 
     const priceable = shown.filter(isPriceable);
 
@@ -234,20 +243,49 @@ export function showListings(panel: ListingsPanel, listings: SellListing[], skip
     }
 }
 
+// list.js indexes the rows that exist when it is built, so rows appended for a later page are
+// indexed again. Indexing again forgets the search, and the new rows sit at the bottom, so the
+// search, the sort the header shows and the overpriced filter are all put back.
+function addRowsToList(panel: ListingsPanel, list): void {
+    list.reIndex();
+
+    const query = String($('.search', panel.root).val() ?? '');
+    if (query !== '') {
+        list.search(query);
+    }
+
+    resortMarketListings($(panel.root));
+    refreshMarketOverpricedButtons();
+    updateMarketSelectAllButton();
+}
+
 function loadListings(panel: ListingsPanel): void {
     setStatus(panel, 'Loading…');
     addWork(1);
+    panel.loading = true;
 
-    fetchMyListings('active', (errorCode, result) => {
-        workDone();
+    fetchMyListings(
+        'active',
+        (errorCode) => {
+            workDone();
+            panel.loading = false;
 
-        if (errorCode !== ERROR_SUCCESS || result == null) {
-            setStatus(panel, 'Could not load your listings. Reload the page to try again.');
-            return;
-        }
+            if (errorCode === ERROR_SUCCESS) {
+                showTotals(panel);
+                return;
+            }
 
-        showListings(panel, result.items, result.skipped);
-    });
+            // The pages that did arrive stay on the panel and are priced; only the rest are
+            // missing.
+            setStatus(
+                panel,
+                panel.store.size === 0
+                    ? 'Could not load your listings. Reload the page to try again.'
+                    : `Showing ${panel.store.size} listings, but could not load the rest. Reload the page to try again.`,
+            );
+        },
+        { onPage: (listings, skipped) => showListings(panel, listings, skipped) },
+    );
 }
 
 const ACTIVE_LISTINGS_PATH = '/market/activelistings';
