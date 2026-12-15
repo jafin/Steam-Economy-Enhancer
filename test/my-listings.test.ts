@@ -4,6 +4,7 @@ import { ERROR_DATA, ERROR_FAILED, ERROR_SUCCESS } from '../src/constants.ts';
 import {
     fetchMyBuyOrders,
     fetchMyListings,
+    renderedFirstPage,
     parseBuyOrder,
     parseSellListing,
 } from '../src/market/myListings.ts';
@@ -144,7 +145,7 @@ test('listings ask QueryMyListings for all data in one category, and parse each 
         page([...listings(1), bad, ...listings(1, 2)], 3),
     ]);
 
-    const { err, result } = runFetch((done) => fetchMyListings('onhold', done, transport));
+    const { err, result } = runFetch((done) => fetchMyListings('onhold', done, { transport }));
 
     assert.strictEqual(err, ERROR_SUCCESS);
     assert.ok(
@@ -165,7 +166,7 @@ test('listings ask QueryMyListings for all data in one category, and parse each 
 test('an eResult other than 1 is a data failure, not an empty list', () => {
     const { transport } = pagedTransport([page([], 0, 8)]);
 
-    const { err, result } = runFetch((done) => fetchMyListings('active', done, transport));
+    const { err, result } = runFetch((done) => fetchMyListings('active', done, { transport }));
 
     assert.strictEqual(err, ERROR_DATA);
     assert.strictEqual(result, null);
@@ -174,7 +175,7 @@ test('an eResult other than 1 is a data failure, not an empty list', () => {
 test('a failed request is reported as a request failure', () => {
     const { transport } = pagedTransport([{ status: 400 }]);
 
-    const { err, result } = runFetch((done) => fetchMyListings('active', done, transport));
+    const { err, result } = runFetch((done) => fetchMyListings('active', done, { transport }));
 
     assert.strictEqual(err, ERROR_FAILED);
     assert.strictEqual(result, null);
@@ -225,4 +226,57 @@ test('buy orders ask QueryMyBuyOrders with true for all data, and parse each ord
         result.items.map((o: any) => o.buyOrderId),
         ['1'],
     );
+});
+
+// Steam's page is rendered with the first page of each category in its react-query cache.
+const steamWindow: any = (globalThis as any).unsafeWindow;
+const NOW = 1_800_000_000_000;
+
+function renderWith(queries: { queryKey: unknown; data: unknown; updatedAt: number }[]) {
+    steamWindow.SSR = {
+        renderContext: {
+            queryData: JSON.stringify({
+                mutations: [],
+                queries: queries.map(({ queryKey, data, updatedAt }) => ({
+                    queryKey,
+                    state: { data, dataUpdatedAt: updatedAt },
+                })),
+            }),
+        },
+    };
+}
+
+const activeKey = ['listings', { category: 'active', bGetAllData: true }, 0, 50];
+
+test('the rendered first page of a category is used while it is fresh', () => {
+    renderWith([
+        {
+            queryKey: ['listings', { category: 'active', bGetAllData: false }, 0, 50],
+            data: 'counts',
+            updatedAt: NOW,
+        },
+        { queryKey: activeKey, data: 'active page', updatedAt: NOW - 30_000 },
+    ]);
+
+    assert.strictEqual(renderedFirstPage('active', NOW), 'active page');
+    assert.strictEqual(renderedFirstPage('onhold', NOW), undefined);
+
+    delete steamWindow.SSR;
+});
+
+test('a rendered first page more than a minute old is not used', () => {
+    renderWith([{ queryKey: activeKey, data: 'active page', updatedAt: NOW - 61_000 }]);
+
+    assert.strictEqual(renderedFirstPage('active', NOW), undefined);
+
+    delete steamWindow.SSR;
+});
+
+test('a page with no render payload, or one that does not parse, has no rendered first page', () => {
+    assert.strictEqual(renderedFirstPage('active', NOW), undefined);
+
+    steamWindow.SSR = { renderContext: { queryData: '{not json' } };
+    assert.strictEqual(renderedFirstPage('active', NOW), undefined);
+
+    delete steamWindow.SSR;
 });

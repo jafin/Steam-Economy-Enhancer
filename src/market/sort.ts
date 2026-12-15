@@ -15,8 +15,15 @@ import * as luxon from 'luxon';
 const recordOf = (row) =>
     listingRecordFor(replaceNonNumbers(row.values().market_listing_item_name));
 
-// Sort the market listings.
-export function sortMarketListings(elem, isPrice, isDateOrQuantity, isName) {
+// Sort the market listings. Without `order` a click toggles: ascending unless the column was
+// already sorted ascending.
+export function sortMarketListings(
+    elem,
+    isPrice,
+    isDateOrQuantity,
+    isName,
+    order?: 'asc' | 'desc',
+) {
     const list = getListFromContainer(elem);
     if (list == null) {
         logConsole('Invalid parameter, could not find a list matching elem.');
@@ -41,6 +48,10 @@ export function sortMarketListings(elem, isPrice, isDateOrQuantity, isName) {
 
         $(this).text($(this).text().replace(` ${arrow_down}`, '').replace(` ${arrow_up}`, ''));
     });
+
+    if (order != null) {
+        asc = order === 'asc';
+    }
 
     let market_listing_selector: JQuery<HTMLElement> | undefined;
     if (isPrice) {
@@ -215,4 +226,23 @@ export function sortMarketListings(elem, isPrice, isDateOrQuantity, isName) {
             },
         });
     }
+}
+
+// Sorts again by the column and direction the header shows. Rows added after a sort sit at the
+// bottom until this runs; a header with no arrow has no sort to keep.
+export function resortMarketListings(elem): void {
+    const columns = $('.market_listing_table_header', elem).first().children();
+    const index = columns.toArray().findIndex((column) => /[▲▼]/.test(column.textContent ?? ''));
+
+    if (index < 1 || index > 3) {
+        return;
+    }
+
+    sortMarketListings(
+        elem,
+        index === 1,
+        index === 2,
+        index === 3,
+        columns.eq(index).text().includes('▲') ? 'asc' : 'desc',
+    );
 }

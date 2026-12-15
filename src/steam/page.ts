@@ -40,6 +40,24 @@ export function createSteamPage(win: any) {
         // the legacy globals. It does expose SSR (the render payload), UserConfig and Config,
         // and those are what the fallbacks below read.
         isNewMarketPage: () => typeof win.SSR !== 'undefined' && win.SSR != null,
+        // The react-query cache the redesigned page was rendered with: each query's key, its
+        // data and when that data was fetched. Empty on a legacy page, or when the payload is
+        // not the shape it was in December 2026 (a JSON string with a `queries` array).
+        renderedQueries: (): { key: unknown; data: unknown; updatedAt: number }[] => {
+            try {
+                const raw = win.SSR?.renderContext?.queryData;
+                const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                const queries = Array.isArray(parsed?.queries) ? parsed.queries : [];
+
+                return queries.map((query) => ({
+                    key: query?.queryKey,
+                    data: query?.state?.data,
+                    updatedAt: Number(query?.state?.dataUpdatedAt) || 0,
+                }));
+            } catch {
+                return [];
+            }
+        },
         isLoggedIn: () =>
             (typeof win.g_rgWalletInfo !== 'undefined' && win.g_rgWalletInfo != null) ||
             (typeof win.g_bLoggedIn !== 'undefined' && win.g_bLoggedIn) ||

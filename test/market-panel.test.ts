@@ -839,3 +839,117 @@ test('a failed fetch says so in the panel and draws nothing', async () => {
     );
     assert.strictEqual($('.market_listing_row', panel.root).length, 0);
 });
+
+test('a later page joins the one list, sorted in with the first page, searchable and priced', async () => {
+    answerPricingRequests();
+    const panel = createListingsPanel();
+
+    showListings(panel, [record('11', { name: 'Charlie' }), record('22', { name: 'Alpha' })]);
+    showListings(panel, [record('33', { name: 'Bravo' })]);
+
+    assert.strictEqual(marketLists.length, 1, 'one list for the panel');
+    assert.deepStrictEqual(rowIds(panel.root), ['mylisting_22', 'mylisting_33', 'mylisting_11']);
+
+    marketLists[0].search('bravo');
+    assert.deepStrictEqual(rowIds(panel.root), ['mylisting_33']);
+    marketLists[0].search('');
+
+    await vi.advanceTimersByTimeAsync(20000);
+    assert.ok(
+        $('#mylisting_33', panel.root).hasClass(VERDICT_OVERPRICED),
+        'the later row is priced',
+    );
+});
+
+test('a search typed before a later page arrives still applies to its rows', () => {
+    answerPricingRequests();
+    const panel = createListingsPanel();
+
+    showListings(panel, [record('11', { name: 'Alpha' })]);
+    $('.search', panel.root).val('bravo');
+    marketLists[0].search('bravo');
+
+    showListings(panel, [record('22', { name: 'Bravo' }), record('33', { name: 'Charlie' })]);
+
+    assert.deepStrictEqual(rowIds(panel.root), ['mylisting_22']);
+});
+
+test('a later page keeps the column and direction the user sorted by', () => {
+    answerPricingRequests();
+    const panel = createListingsPanel();
+
+    showListings(panel, [
+        record('11', { name: 'Alpha', sellerPrice: 1000 }),
+        record('22', { name: 'Bravo', sellerPrice: 90 }),
+    ]);
+
+    const priceHeader = $('.market_listing_table_header > span', panel.root).eq(1);
+    priceHeader.trigger('click');
+    assert.deepStrictEqual(rowIds(panel.root), ['mylisting_11', 'mylisting_22']);
+
+    showListings(panel, [record('33', { name: 'Charlie', sellerPrice: 500 })]);
+
+    assert.deepStrictEqual(rowIds(panel.root), ['mylisting_11', 'mylisting_33', 'mylisting_22']);
+    assert.match(priceHeader.text(), /▼/, 'the arrow still says descending');
+});
+
+test('the first page is drawn while the next loads, and stays when the next fails', async () => {
+    renderMarketPage();
+    setPath('/market/activelistings');
+
+    // A EUR wallet against the fixture's AUD listing: drawn but not priced, so the listing pages
+    // are the only requests.
+    applyWallet({ wallet_currency: 3, wallet_country: 'NL' } as any);
+
+    const panel = initializeListingsPanel();
+
+    await vi.waitFor(() => assert.strictEqual(ajaxCalls.length, 1));
+
+    const firstPage = structuredClone(fixture) as any;
+    firstPage.data.cTotal = 51;
+    (ajaxCalls[0] as any).success(firstPage, 'success', { status: 200 });
+    (ajaxCalls[0] as any).complete({ status: 200 }, 'success');
+
+    await vi.waitFor(() => assert.strictEqual($('.market_listing_row', panel.root).length, 1));
+    assert.match($('.see_panel_status', panel.root).text(), /Loading more…$/);
+
+    await vi.waitFor(() => assert.strictEqual(ajaxCalls.length, 2), { timeout: 3000 });
+    assert.match(decodeURIComponent((ajaxCalls[1] as any).url), /qp=\[50,50,/);
+    (ajaxCalls[1] as any).error({ status: 500, responseText: '' }, 'error', '');
+
+    await vi.waitFor(() =>
+        assert.match(
+            $('.see_panel_status', panel.root).text(),
+            /^Showing 1 listings, but could not load the rest/,
+        ),
+    );
+    assert.strictEqual($('.market_listing_row', panel.root).length, 1);
+});
+
+test('the first page Steam rendered the page with is drawn without asking for it again', async () => {
+    renderMarketPage();
+    setPath('/market/activelistings');
+    applyWallet({ wallet_currency: 3, wallet_country: 'NL' } as any);
+    steamWindow.SSR = {
+        renderContext: {
+            queryData: JSON.stringify({
+                queries: [
+                    {
+                        queryKey: ['listings', { category: 'active', bGetAllData: true }, 0, 50],
+                        state: { data: structuredClone(fixture).data, dataUpdatedAt: Date.now() },
+                    },
+                ],
+            }),
+        },
+    };
+
+    try {
+        const panel = initializeListingsPanel();
+
+        await vi.waitFor(() => assert.strictEqual($('.market_listing_row', panel.root).length, 1));
+        assert.strictEqual(ajaxCalls.length, 0, 'no request for the page Steam already sent');
+        assert.match($('.see_panel_status', panel.root).text(), /^1 \[1\], Listed 105/);
+    } finally {
+        delete steamWindow.SSR;
+    }
+});
