@@ -268,3 +268,34 @@ test('each page is reported as it arrives, before the next is asked for', () => 
     ]);
     assert.deepStrictEqual(result, { items: [1, 3, 51, 52], skipped: 1, total: 52 });
 });
+
+test('a first page the caller already holds is used, and paging asks only from 50 on', () => {
+    const { transport, calls } = scriptedTransport([page(numbers(2, 51), 52)]);
+
+    const [errorCode, result] = run((done) =>
+        queryMarketRpcPages({ ...pagesOf(), firstPage: page(numbers(50, 1), 52) }, done, transport),
+    );
+
+    assert.strictEqual(errorCode, ERROR_SUCCESS);
+    assert.deepStrictEqual(
+        calls.map((c) => argsOf(c).slice(0, 2)),
+        [[50, 50]],
+    );
+    assert.deepStrictEqual(result.items, numbers(52));
+});
+
+test('a held first page that would not pass as an answer is ignored and asked for', () => {
+    const { transport, calls } = scriptedTransport([page(numbers(3), 3)]);
+
+    const [errorCode, result] = run((done) =>
+        queryMarketRpcPages(
+            { ...pagesOf(), firstPage: { eResult: 2, rgItems: [], cTotal: 0 } },
+            done,
+            transport,
+        ),
+    );
+
+    assert.strictEqual(errorCode, ERROR_SUCCESS);
+    assert.strictEqual(calls.length, 1);
+    assert.deepStrictEqual(result.items, [1, 2, 3]);
+});

@@ -925,3 +925,31 @@ test('the first page is drawn while the next loads, and stays when the next fail
     );
     assert.strictEqual($('.market_listing_row', panel.root).length, 1);
 });
+
+test('the first page Steam rendered the page with is drawn without asking for it again', async () => {
+    renderMarketPage();
+    setPath('/market/activelistings');
+    applyWallet({ wallet_currency: 3, wallet_country: 'NL' } as any);
+    steamWindow.SSR = {
+        renderContext: {
+            queryData: JSON.stringify({
+                queries: [
+                    {
+                        queryKey: ['listings', { category: 'active', bGetAllData: true }, 0, 50],
+                        state: { data: structuredClone(fixture).data, dataUpdatedAt: Date.now() },
+                    },
+                ],
+            }),
+        },
+    };
+
+    try {
+        const panel = initializeListingsPanel();
+
+        await vi.waitFor(() => assert.strictEqual($('.market_listing_row', panel.root).length, 1));
+        assert.strictEqual(ajaxCalls.length, 0, 'no request for the page Steam already sent');
+        assert.match($('.see_panel_status', panel.root).text(), /^1 \[1\], Listed 105/);
+    } finally {
+        delete steamWindow.SSR;
+    }
+});

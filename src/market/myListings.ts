@@ -6,7 +6,8 @@
 // trusts the records.
 
 import type { RequestTransport } from '../net/request.ts';
-import { queryMarketRpcPages, type FetchResult } from '../steam/rpc.ts';
+import { steamPage } from '../steam/instance.ts';
+import { PAGE_COUNT, queryMarketRpcPages, type FetchResult } from '../steam/rpc.ts';
 import { isRecord, toNumber, toText } from '../util/parse.ts';
 
 // The asset description Steam attaches to a listing or buy order. Pricing code downstream reads
@@ -168,6 +169,36 @@ const declinedUnlessOk = (payload: Record<string, unknown>) => payload.eResult !
 
 // callback(errorCode, result), as every SteamMarket method reports: ERROR_FAILED when a
 // request failed, ERROR_DATA when Steam answered but not with a usable listing page.
+// Steam's page is rendered with the first page of each listing category already in its query
+// cache, the same answer QueryMyListings(0, 50, {bGetAllData: true, category}) gives. Using it
+// saves the first request. Only while it is fresh: the panel can first reach the page long
+// after that render, on a later visit to the tab, by when listings may have sold or changed.
+export const RENDERED_PAGE_MAX_AGE_MS = 60 * 1000;
+
+export function renderedFirstPage(category: ListingCategory, now = Date.now()): unknown {
+    const query = steamPage.renderedQueries().find(({ key }) => {
+        if (!Array.isArray(key)) {
+            return false;
+        }
+
+        const [name, args, start, count] = key;
+
+        return (
+            name === 'listings' &&
+            args?.category === category &&
+            args?.bGetAllData === true &&
+            start === 0 &&
+            count === PAGE_COUNT
+        );
+    });
+
+    if (query == null || now - query.updatedAt > RENDERED_PAGE_MAX_AGE_MS) {
+        return undefined;
+    }
+
+    return query.data;
+}
+
 export function fetchMyListings(
     category: ListingCategory,
     callback: (errorCode: number | null, result: FetchResult<SellListing> | null) => void,
@@ -187,6 +218,7 @@ export function fetchMyListings(
             declined: declinedUnlessOk,
             parse: (raw) => parseSellListing(raw, category),
             onPage,
+            firstPage: renderedFirstPage(category),
         },
         callback,
         transport,

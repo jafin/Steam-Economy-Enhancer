@@ -89,7 +89,7 @@ export interface FetchResult<T> {
 //
 // The paging past the first page is read from Steam's bundle, not observed: the account this was
 // checked against had 37 listings, which fit on one.
-const PAGE_COUNT = 50;
+export const PAGE_COUNT = 50;
 
 export interface MarketRpcPaging<T> {
     method: string;
@@ -103,6 +103,9 @@ export interface MarketRpcPaging<T> {
     // Told about each page as it arrives, before the next is asked for, so a caller can show
     // the first fifty without waiting for the rest.
     onPage?: (items: T[], skipped: number) => void;
+    // The answer to (0, PAGE_COUNT) when the caller already holds it. Used instead of asking
+    // when it passes the same check an answer from Steam would; asked for otherwise.
+    firstPage?: unknown;
 }
 
 // Every page of a paged /market/actions method, as one result. Pages arrive as rgItems with
@@ -115,57 +118,68 @@ export function queryMarketRpcPages<T>(
     const items: T[] = [];
     let skipped = 0;
 
+    const usablePage = (payload: unknown) =>
+        isRecord(payload) && !paging.declined(payload) && Array.isArray(payload.rgItems)
+            ? payload
+            : null;
+
     const fetchPage = (start: number) => {
+        const held = start === 0 ? usablePage(paging.firstPage) : null;
+
+        if (held !== null) {
+            takePage(start, ERROR_SUCCESS, held);
+            return;
+        }
+
         queryMarketRpc(
             'actions',
             paging.method,
             [start, PAGE_COUNT, ...paging.extraArgs],
-            (payload) =>
-                isRecord(payload) && !paging.declined(payload) && Array.isArray(payload.rgItems)
-                    ? payload
-                    : null,
-            (errorCode, payload) => {
-                if (errorCode !== ERROR_SUCCESS || payload === null) {
-                    callback(errorCode, null);
-                    return;
-                }
-
-                const page = payload.rgItems as unknown[];
-                const pageItems: T[] = [];
-                let pageSkipped = 0;
-
-                for (const raw of page) {
-                    const parsed = paging.parse(raw);
-
-                    if (parsed === null) {
-                        pageSkipped++;
-                    } else {
-                        pageItems.push(parsed);
-                    }
-                }
-
-                items.push(...pageItems);
-                skipped += pageSkipped;
-                paging.onPage?.(pageItems, pageSkipped);
-
-                const total = toNumber(payload.cTotal);
-                const next = start + PAGE_COUNT;
-
-                // A missing cTotal stops after this page rather than guessing at another.
-                if (total === null || next >= total || page.length === 0) {
-                    callback(ERROR_SUCCESS, {
-                        items,
-                        skipped,
-                        total: total ?? items.length + skipped,
-                    });
-                    return;
-                }
-
-                fetchPage(next);
-            },
+            usablePage,
+            (errorCode, payload) => takePage(start, errorCode, payload),
             transport,
         );
     };
+
+    function takePage(start: number, errorCode: number | null, payload) {
+        if (errorCode !== ERROR_SUCCESS || payload === null) {
+            callback(errorCode, null);
+            return;
+        }
+
+        const page = payload.rgItems as unknown[];
+        const pageItems: T[] = [];
+        let pageSkipped = 0;
+
+        for (const raw of page) {
+            const parsed = paging.parse(raw);
+
+            if (parsed === null) {
+                pageSkipped++;
+            } else {
+                pageItems.push(parsed);
+            }
+        }
+
+        items.push(...pageItems);
+        skipped += pageSkipped;
+        paging.onPage?.(pageItems, pageSkipped);
+
+        const total = toNumber(payload.cTotal);
+        const next = start + PAGE_COUNT;
+
+        // A missing cTotal stops after this page rather than guessing at another.
+        if (total === null || next >= total || page.length === 0) {
+            callback(ERROR_SUCCESS, {
+                items,
+                skipped,
+                total: total ?? items.length + skipped,
+            });
+            return;
+        }
+
+        fetchPage(next);
+    }
 
     fetchPage(0);
 }
