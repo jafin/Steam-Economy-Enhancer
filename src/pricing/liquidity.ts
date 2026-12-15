@@ -40,7 +40,7 @@ export interface SalesRate {
  *
  * Null and zero are different answers and the caller has to keep them apart: null is "not
  * known", which is what a market pass running an algorithm that never fetches the history
- * produces (see getPriceHistory in steam/market.ts), while zero is Steam saying the item did
+ * produces (see fetchPricingInputs in pricing/inputs.ts), while zero is Steam saying the item did
  * not sell. Rendering the first as `0` would be an invented figure.
  */
 export function salesVolume(history, opts: { now: number; hours?: number }): number | null {
