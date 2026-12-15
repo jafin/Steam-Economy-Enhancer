@@ -189,6 +189,14 @@ SteamMarket.prototype.removeListing = function (item, isBuyOrder, callback /*err
     });
 };
 
+// The session cache key for an item's price history or order book. Neither request names a
+// currency, so Steam answers in the signed-in account's wallet currency, and the key says
+// which one: the cache lasts the browsing session, which can outlive a sign-in, and another
+// account's cents are not this account's.
+function priceCacheKey(kind: 'pricehistory' | 'orderbook', appid, marketName: string): string {
+    return `${kind}_${currency.id}_${appid}+${marketName}`;
+}
+
 // Get the price history for an item.
 //
 // PriceHistory is an array of prices in the form [data, price, number sold].
@@ -206,7 +214,7 @@ SteamMarket.prototype.getPriceHistory = function (item, cache, callback) {
         const appid = item.appid;
 
         if (cache) {
-            const storage_hash = `pricehistory_${appid}+${market_name}`;
+            const storage_hash = priceCacheKey('pricehistory', appid, market_name);
 
             void readSessionCache(
                 storage_hash,
@@ -392,7 +400,7 @@ SteamMarket.prototype.getCurrentPriceHistory = function (appid, market_name, cal
         //
         // Failing to cache is not failing to price, so the callback below still runs
         // unchanged. That is why this is not an await.
-        const storage_hash = `pricehistory_${appid}+${market_name}`;
+        const storage_hash = priceCacheKey('pricehistory', appid, market_name);
         storageSessionInstance()
             .setItem(storage_hash, data.prices)
             .catch((e) =>
@@ -415,7 +423,7 @@ SteamMarket.prototype.getOrderBook = function (item, cache, callback) {
         const appid = item.appid;
 
         if (cache) {
-            const storage_hash = `orderbook_${appid}+${market_name}`;
+            const storage_hash = priceCacheKey('orderbook', appid, market_name);
             void readSessionCache(
                 storage_hash,
                 (value) => callback(ERROR_SUCCESS, value, true),
@@ -460,7 +468,7 @@ SteamMarket.prototype.getCurrentOrderBook = function (item, market_name, callbac
             if (orderbook.lowest_sell_order) {
                 // Caught rather than left floating, for the same reason as the price history
                 // above, and likewise not awaited: failing to cache is not failing to price.
-                const storage_hash = `orderbook_${item.appid}+${market_name}`;
+                const storage_hash = priceCacheKey('orderbook', item.appid, market_name);
                 storageSessionInstance()
                     .setItem(storage_hash, orderbook)
                     .catch((e) =>

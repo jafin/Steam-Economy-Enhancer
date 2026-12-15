@@ -4,6 +4,7 @@ import $ from 'jquery';
 import { market } from '../src/steam/market.ts';
 import { request } from '../src/net/request.ts';
 import { storageSessionInstance } from '../src/storage/session.ts';
+import { currency } from '../src/steam/currency.ts';
 
 // What SteamMarket's methods report.
 //
@@ -529,8 +530,8 @@ test('a rejecting order-book cache write still reports the order book', () => {
 const cachedItem = { appid: 730, description: { market_hash_name: 'Cached Item' } };
 
 for (const [method, key] of [
-    ['getPriceHistory', 'pricehistory_730+Cached Item'],
-    ['getOrderBook', 'orderbook_730+Cached Item'],
+    ['getPriceHistory', `pricehistory_${currency.id}_730+Cached Item`],
+    ['getOrderBook', `orderbook_${currency.id}_730+Cached Item`],
 ] as const) {
     test(`${method} answers from the cache once, without asking Steam`, async () => {
         await storageSessionInstance().setItem(key, { cached: true });
@@ -573,3 +574,42 @@ for (const [method, key] of [
         await storageSessionInstance().removeItem(key);
     });
 }
+
+test('a price cached under another wallet currency is not answered, and is fetched in this one', async () => {
+    const otherCurrency = currency.id + 1;
+    await storageSessionInstance().setItem(`orderbook_${otherCurrency}_730+Cached Item`, {
+        lowest_sell_order: 999,
+    });
+    answerWith({
+        data: {
+            data: {
+                success: true,
+                data: {
+                    amtMinSellOrder: '100',
+                    amtMaxBuyOrder: '80',
+                    rgCompactBuyOrders: [],
+                    rgCompactSellOrders: [],
+                },
+            },
+        },
+    });
+
+    const cb = recorder();
+    market.getOrderBook(cachedItem, true, cb);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    assert.strictEqual(cb.calls.length, 1);
+    assert.strictEqual(
+        cb.calls[0][1].lowest_sell_order,
+        100,
+        'the live answer, not the cached one',
+    );
+    assert.strictEqual(cb.calls[0][2], false);
+    assert.notStrictEqual(
+        await storageSessionInstance().getItem(`orderbook_${currency.id}_730+Cached Item`),
+        null,
+        'cached under this currency',
+    );
+
+    await storageSessionInstance().clear();
+});
