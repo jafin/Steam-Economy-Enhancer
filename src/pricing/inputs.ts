@@ -8,6 +8,7 @@
 
 import { logConsole } from '../ui/logger.ts';
 import { market } from '../steam/market.ts';
+import { getSetting, SETTING_PRICE_ALGORITHM } from '../settings/index.ts';
 
 export interface PricingInputs {
     /** Steam's price history for the item, or null when opts.history is false. */
@@ -41,8 +42,12 @@ export function fetchPricingInputs(
         });
     };
 
-    if (!opts.history) {
-        // data.ts asks for the order book only, so there is only one cache flag to report.
+    // Only the two average algorithms read the history, so the others are not worth a request.
+    const algorithm = getSetting(SETTING_PRICE_ALGORITHM);
+    const historyIsUsed = algorithm == 1 || algorithm == 4;
+
+    if (!opts.history || !historyIsUsed) {
+        // Only the order book is asked for, so there is only one cache flag to report.
         // Feeding `true` through here as cachedHistory does that harmlessly: `true &&
         // cachedListings` is just `cachedListings`, same as the ANDed rule with history
         // fetched, but without ANDing against an undefined "not asked for" flag.

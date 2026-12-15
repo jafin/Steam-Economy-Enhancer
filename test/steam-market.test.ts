@@ -4,6 +4,7 @@ import $ from 'jquery';
 import { market } from '../src/steam/market.ts';
 import { request } from '../src/net/request.ts';
 import { storageSessionInstance } from '../src/storage/session.ts';
+import { currency } from '../src/steam/currency.ts';
 
 // What SteamMarket's methods report.
 //
@@ -520,4 +521,95 @@ test('a rejecting order-book cache write still reports the order book', () => {
     assert.strictEqual(cb.calls[0][1].lowest_sell_order, 187);
 
     failing.mockRestore();
+});
+
+// --- the cached reads -------------------------------------------------------------------
+// A cached answer is given once. A callback that throws on it used to be caught by the read's
+// own `.catch`, which asked Steam again and answered the same caller a second time.
+
+const cachedItem = { appid: 730, description: { market_hash_name: 'Cached Item' } };
+
+for (const [method, key] of [
+    ['getPriceHistory', `pricehistory_${currency.id}_730+Cached Item`],
+    ['getOrderBook', `orderbook_${currency.id}_730+Cached Item`],
+] as const) {
+    test(`${method} answers from the cache once, without asking Steam`, async () => {
+        await storageSessionInstance().setItem(key, { cached: true });
+        let requests = 0;
+        ($ as any).ajax = () => {
+            requests += 1;
+        };
+
+        const cb = recorder();
+        market[method](cachedItem, true, cb);
+        await vi.advanceTimersByTimeAsync(5000);
+
+        assert.deepStrictEqual(cb.calls, [[ERROR_SUCCESS, { cached: true }, true]]);
+        assert.strictEqual(requests, 0);
+
+        await storageSessionInstance().removeItem(key);
+    });
+
+    test(`${method} does not ask Steam again when the caller throws on a cached answer`, async () => {
+        await storageSessionInstance().setItem(key, { cached: true });
+        let requests = 0;
+        ($ as any).ajax = () => {
+            requests += 1;
+        };
+        const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        let answers = 0;
+        market[method](cachedItem, true, () => {
+            answers += 1;
+            throw new Error('the caller broke');
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+        const reports = reported.mock.calls.length;
+        reported.mockRestore();
+
+        assert.strictEqual(answers, 1);
+        assert.strictEqual(requests, 0);
+        assert.strictEqual(reports, 1, 'the throw is reported');
+
+        await storageSessionInstance().removeItem(key);
+    });
+}
+
+test('a price cached under another wallet currency is not answered, and is fetched in this one', async () => {
+    const otherCurrency = currency.id + 1;
+    await storageSessionInstance().setItem(`orderbook_${otherCurrency}_730+Cached Item`, {
+        lowest_sell_order: 999,
+    });
+    answerWith({
+        data: {
+            data: {
+                success: true,
+                data: {
+                    amtMinSellOrder: '100',
+                    amtMaxBuyOrder: '80',
+                    rgCompactBuyOrders: [],
+                    rgCompactSellOrders: [],
+                },
+            },
+        },
+    });
+
+    const cb = recorder();
+    market.getOrderBook(cachedItem, true, cb);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    assert.strictEqual(cb.calls.length, 1);
+    assert.strictEqual(
+        cb.calls[0][1].lowest_sell_order,
+        100,
+        'the live answer, not the cached one',
+    );
+    assert.strictEqual(cb.calls[0][2], false);
+    assert.notStrictEqual(
+        await storageSessionInstance().getItem(`orderbook_${currency.id}_730+Cached Item`),
+        null,
+        'cached under this currency',
+    );
+
+    await storageSessionInstance().clear();
 });

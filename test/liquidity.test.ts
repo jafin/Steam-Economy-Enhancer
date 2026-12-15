@@ -68,7 +68,7 @@ test('an empty history is zero -- Steam answered, the item did not sell', () => 
 
 test('no history at all is null, not zero', () => {
     // What the pass produces on the Lowest sell listing and Highest buy order algorithms:
-    // getPriceHistory short-circuits and never asks Steam.
+    // fetchPricingInputs never asks Steam for the history.
     assert.strictEqual(salesVolume(null, { now: NOW }), null);
     assert.strictEqual(salesVolume(undefined, { now: NOW }), null);
 });
